@@ -32,6 +32,7 @@ def main():
                 '--workpath', str(tmp / 'build'), '--specpath', work, '--distpath', str(tmp / 'dist')]
         for file in FILES:
             args.extend(['--add-data', str(ROOT / file) + ':' + str(Path(file).parent)])
+        args.extend(['--add-data', str(ROOT / 'LICENSE') + ':licenses/wordy'])
         python_license = Path(sysconfig.get_path('stdlib')) / 'LICENSE.txt'
         args.extend(['--add-data', str(python_license) + ':licenses/python'])
         from importlib.metadata import distribution
@@ -48,7 +49,7 @@ def main():
         info = app / 'Contents/Info.plist'
         with info.open('rb') as f:
             metadata = plistlib.load(f)
-        metadata.update(CFBundleShortVersionString='0.1.0', CFBundleVersion='1', LSMinimumSystemVersion='11.0')
+        metadata.update(CFBundleShortVersionString='0.1.1', CFBundleVersion='2', LSMinimumSystemVersion='11.0')
         metadata['LSUIElement'] = True  # The browser window contains the Quit button.
         with info.open('wb') as f:
             plistlib.dump(metadata, f)

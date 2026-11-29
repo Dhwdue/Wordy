@@ -1,0 +1,17 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.spec
+vocab.json
+vocab.json.tmp
+vocab_list.md
+*.log
+.env
+.env.*
+.claude/
+*.app/
+/Wordy.html
+/Wordy-*.zip

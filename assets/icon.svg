@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 160 160" role="img" aria-labelledby="title">
+  <title id="title">Wordy, a grinning pocket dictionary</title>
+  <rect x="4" y="4" width="152" height="152" rx="36" fill="#174f42"/>
+  <g transform="rotate(-8 80 81)">
+    <path d="M44 33h68a7 7 0 0 1 7 7v83H48q-12 0-12-11V45q0-12 8-12z" fill="#092f29"/>
+    <path d="M45 101h68v19H46q-10 0-10-9t9-10z" fill="#fbf5d8"/>
+    <path d="M46 111h65" fill="none" stroke="#cbbf95" stroke-width="3" stroke-linecap="round"/>
+    <path d="M90 108h13v24l-7-5-6 4z" fill="#f28669"/>
+    <path d="M45 29h65q5 0 5 5v72H46q-7 0-10 5V40q0-11 9-11z" fill="#f1cc61"/>
+    <path d="M46 29v77q-7 0-10 5V40q0-11 10-11z" fill="#d5a840"/>
+    <g fill="#193e33"><ellipse cx="68" cy="56" rx="4" ry="6"/><ellipse cx="93" cy="54" rx="4" ry="6"/></g>
+    <path d="M60 72q7 23 20 3 12 18 22-8" fill="none" stroke="#193e33" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

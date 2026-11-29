@@ -1,0 +1,35 @@
+# <img src="assets/icon.svg" width="40" height="40" alt=""> Wordy
+
+[English](README.md) · 简体中文
+
+一本用来记英语俚语和日常表达的个人生词本。
+
+你可以把词、中文意思和当时听到的那句话记在一起。下次翻开时，顶部的卡片会带你重温以前存过的词。
+
+![Wordy 生词本里保存了两个词，顶部卡片正在轮播例句](docs/images/notebook.png)
+
+## 第一次打开
+
+从 [Releases](https://github.com/Dhwdue/Wordy/releases) 下载 **Wordy-macOS-arm64.zip**。解压后，把 **Wordy** 拖进“应用程序”，然后双击打开。生词本会在你常用的浏览器里显示，词条保存在这台 Mac 上。这个版本适用于搭载 Apple 芯片的 Mac。
+
+想先试试看，点 **Use starter words**，从 *finicky*（挑剔的）和 *wiggle room*（回旋余地）开始。想自己记，选 **Start empty**。用过 Wordy 或 Lexicon 的话，也可以点 **Choose a backup**，把以前的生词和学习记录一起带过来。新版备份也会保存自定义提示词和生词本设置。API 密钥保留在原来的浏览器配置中。导入后，词条会存入 **Settings → Notebook file** 显示的文件，以后新增或修改的内容也保存在这里。
+
+## 记下来，再练一遍
+
+在顶部输入单词或短语，点 **Add**，写下中文意思。如果还记得当时听到的那句话，也可以一起存下来。
+
+点 **Learn** 看词卡，先回想一下，再点 **Show meaning** 揭晓释义。想测测自己，点 **Quiz**。这两种练习都能离线使用。每组可以轮播 1 到 5 个词。要调整数量，可以去 **Settings → Words per card set** 改个数字。
+
+![展开后的 finicky 词卡，显示中文释义和英文例句](docs/images/flashcard.png)
+
+## 想让 AI 帮个忙？
+
+选好生词本后，Wordy 会带你连接 AI。如果你有 ChatGPT 账号，选 **OpenAI → Codex sign-in**，然后点 **Connect**，Wordy 默认使用 6.1 Terra（中等推理强度）。也可以在设置中选择 Automatic，让 Codex 自动选择模型。看到 **Connected** 就可以打开生词本了。也可以使用 API 密钥或本地模型。[AI 连接指南](docs/ai-setup.zh-CN.md)
+
+想改释义、例句或故事的写法，打开 **Settings → AI prompts**，编辑后点 **Save prompt**。
+
+使用 AI 时，Wordy 会把这次提问需要的文字发给你选的服务商。用 AI 添加新词时，也会附上已保存的词条名称，用来检查重复。
+
+想留个备份或换一台 Mac，点 **Settings → Backup JSON**。在另一台 Mac 上打开 Wordy，选择刚才保存的备份就行。
+
+[从源码构建 Wordy](docs/development.md)

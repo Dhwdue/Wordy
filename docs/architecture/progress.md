@@ -1,31 +1,49 @@
 # Architecture work
 
-Integration branch: `refactor/architecture`, based on `7456bac` (Wordy 0.1.1). Work uses synthetic notebooks only. Production releases, the installed app, and the user's notebook are outside this migration.
+Wordy 0.1.1 at `7456bac` is the comparison point. The work lives on `refactor/architecture`. The [ownership map](map.md) identifies where to make a change. The [import graph](dependencies.md) shows the actual module dependencies. The [decisions](decisions.md) explain the compatibility constraints and alternatives.
 
-## Baseline and work queue
+## Work queue
 
-The baseline passes `node test.cjs` and seven Python tests on Python 3.9 / Node 22. The HTTP test needs permission to bind an ephemeral loopback port. The desktop launcher opens the browser, the Python process owns the notebook file, and the browser owns preferences and an unsaved-write journal. See [ownership and contracts](map.md).
+| Completed migration | What changed | Commits |
+| --- | --- | --- |
+| Notebook saves and restores | One browser store owns the pending edit, its revision, retries, recovery and replacement. One file owner performs the conditional write for all tabs. Old pending journals can still be recovered. | `b129745`, `80d982e`, `6843714`, `6c90330`, `40f6390` |
+| Provider setup and requests | One configuration module owns model choices and credential scope. One connection module serves both first run and Settings. Python owns Codex process groups. The two runtimes read the same model policy. | `02e69cc`, `e2786ce`, `317d5cc`, `0598595` |
+| HTTP, launch and packaging | Each server owns its notebook, launch configuration and workers. The builder and the server read the same catalogue of public assets. The Mac launcher, environment overrides and previous Lexicon paths still work. | `2aa8ee2`, `80d982e`, `6cd0152`, `4b204c3` |
+| Learning and quizzes | Study count and selection share eligibility rules. Sessions own answer retries, grading, reveals and passage translations. The study screen owns input and the lifetime of pending requests. | `a55ea73`, `c344e69`, `534fb5a`, `ce415f2`, `8a46d8e` |
+| Entries and exchange formats | Manual and AI drafts get their ID when added. CSV retains its separate duplicate and ID rules. JSON restores preserve existing IDs, study history and extra entry fields. | `000a22f`, `a55ea73`, `3904938`, `40679db`, `18e4f02` |
+| UI state, design and interaction | Browsing, editing, study, chat and settings each own their events and state. The shell connects them. CSS owns the palette and static layout. A shared control handles pointer, keyboard and focus behavior. | `1004967`, `3c7dd3e`, `26f2567`, `d5fb481`, `4f167c3`, `dfb4c0d`, `0cdbd66` |
+| Development and release checks | The repository tests storage and network ownership, dependency direction, cycles, generated files, the released library interface and the native package. CI has separate source and Mac jobs. | `bbf9d3d`, `3781332`, `db1ad2e`, `b382669`, `f0d0593`, `911b3bb` |
 
-| Priority | Evidence at baseline | Alternatives and selected scope | Verification |
-| --- | --- | --- | --- |
-| 1 | Normal saves and backup imports each implement POST /save; session journal and base revision are updated in separate UI handlers. | Keep whole-file optimistic concurrency; consolidate journaling, recovery and conditional writes behind one notebook session. A database migration would change the user's file contract. | Atomic save, 412, offline/reload, concurrent edits, import and recovery |
-| 1 | Provider selection, credential access, readiness, transport and connection tests touch the same UI state. Python and JS each spell the Codex model policy. | Give connection and provider settings distinct interfaces, use one runtime catalogue, retain the three wire formats. | Synthetic auth/HTTP adapters; credential-free export; stale replies |
-| 1 | Routes and the Mac build list the same files separately; import of the server reads configuration and allocates process state. | One asset catalogue; per-server configuration, file and worker ownership. Keep the current loopback HTTP interface. | Route catalogue, launcher and packaged ZIP smoke |
-| 1 | Quiz grading spans UI events, scheduling and retry queue; study count and selection duplicate the scope rule. | Keep study transitions in the domain and reuse a single eligibility rule; the UI renders state and dispatches inputs. | Wrong answer / two correct retries, keyboard and mouse, all filter modes |
-| 2 | Manual, generated and CSV entries initialize overlapping fields; draft IDs are calculated before and at commit time. | Centralize entry identity, creation and duplicate matching; preserve the different CSV and JSON import semantics. | Existing IDs, concurrent drafts, CSV and JSON round trips |
-| 2 | Page scripts implicitly share global state; one click listener handles many unrelated views; pointer and keyboard repeat navigation rules. | Use browser-native modules, assign feature events to owners, isolate reusable UI behavior without a component framework. | Browser workflows, graph and storage/network ownership checks |
-| 2 | No persistent integration suite, import graph constraint or CI workflow. | Run existing tests plus focused contracts, isolated browser journeys and bundle checks in CI. | Clean checkout and offline local verification |
+## Findings from independent review
 
-Each applied batch gets a commit, independent review, and verification below. Unresolved product decisions are kept separate from implementable work.
+- When browser storage filled up, an old edit could be paired with a newer file revision after reload. The journal now stores the edit and revision together. Tests exercise both the released journal format and the current one. A restore that has reached disk also completes when the browser cannot persist all preferences.
+- A slow AI response could overwrite a newer entry form, replace a typed meaning, or apply an earlier bulk action to a different notebook. Five browser scenarios reproduce these cases. Study passages and expression chat also have tests for results arriving after navigation.
+- A cold browser tab requests several native modules at once. With the inherited connection backlog, only 17 of 20 cold tabs started in a local comparison. With the larger queue, all 20 started. The HTTP suite also checks the first-visit request burst.
+- Advancing a review card used to remove keyboard focus and restart rotation. The browser suite checks arrow focus, pause and resume. It also exercises narrow windows, both color schemes and canceled pointer gestures.
+- Compatibility checks compared the 30 public library exports and all eight rendered prompt defaults to the release. Additional comparisons used synthetic vocabulary inputs, ledger filters and quiz sequences. A byte-for-byte CSV comparison caught a field-order change that a value comparison missed.
 
-## Batch log
+## Checks by area
 
-- Baseline inventory and isolated worktrees established. No behavior changes in this record.
-- The integrated browser journey passed on the baseline with an isolated home, real loopback service and Chrome. It covers first launch, skip setup, manual edits, stale-tab recovery, Learn, Quiz retry/grading, saved prompts, backup import/export and reload. The Python and browser tests require local loopback permission.
-- The server and Mac packager now consume one public asset catalogue. Independent review confirmed the HTTP/packaging allowlist, shared help-page treatment and module MIME types.
-- Split notebook, language matching, study rules, exchange formats, prompt contracts and backup preferences along actual caller boundaries. Rebuilt the existing script/CommonJS asset from those sources. Independently compared every published function name and all eight rendered default prompts with 7456bac, and reran the original vocabulary suite.
-- Integrated revisioned browser persistence, portable preferences, provider configuration/transport, and reusable segmented controls. The pre-refactor browser journey now passes against native module loading. Review caught a stale revision during overlapping import/edit, stale connection responses, and two JavaScript name collisions at integration; focused contract tests cover recovery and the browser suite exercises the real editor. The runtime model catalogue has an automatically checked JS projection so bootstrap and pending-save recovery do not depend on an extra fetch.
-- Entry drafts now receive IDs at admission; single lookup, bulk retry, bulk add and story selection use the same constructor and duplicate rules. CSV still reserves IDs before omitting duplicates; JSON still keeps existing IDs. Picker and count now share the same scoped pool. Tests cover two outstanding drafts, CSV admission and the English word “constructor” in phrase matching.
-- QuizSession owns retry order, double-answer protection, first-attempt marks and interval updates. LearnSession owns story/card progression, reveal state and per-passage translations. A delayed translation now resolves on its originating passage. Unit scenarios cover both missed-word retry outcomes and navigating while a translation is pending.
-- Study setup, learning, quiz and passage actions now share a controller. Key and pointer actions call the same session transitions. A pending generation is retired when its view closes; completion then cannot return a reader to a dismissed quiz or story.
-- The dependency guard parses the actual browser import graph, rejects cycles, dead runtime modules, domain-to-UI edges and misplaced storage/HTTP operations. CI checks generated assets, contracts, a real browser journey and a signed Mac bundle. Hosted CI runs when the branch is submitted; this local migration does not publish or install a release.
+| Area | Where the behavior is checked |
+| --- | --- |
+| UI, design and shared controls | [Appearance and keyboard workflows](../../tests/browser-appearance.cjs), [theme catalogue](../../tests/theme.test.mjs) |
+| Vocabulary rules and exchange | [Released library suite](../../test.cjs), [notebook contracts](../../tests/notebook.test.mjs), [study sessions](../../tests/study-session.test.mjs) |
+| HTTP, data access and cache behavior | [File revisions, conflicting saves and request validation](../../test_bridge.py), [public asset catalogue](../../test_assets.py) |
+| State ownership, failures and retries | [Pending edits and recovery](../../tests/notebook-store.test.mjs), [browser settings and import](../../tests/browser-preferences.test.mjs), [overlapping edits](../../tests/browser-entry-concurrency.cjs) |
+| Configuration, credentials and diagnostics | [Launch precedence](../../test_launch.py), [connection state and backup redaction](../../tests/providers.test.mjs), [Codex sign-in, error reporting and shutdown](../../test_codex.py) |
+| Directory boundaries, shared tools and build | [JavaScript import and I/O rules](../../tests/architecture.test.mjs), [Python import rules](../../test_architecture.py), [generated graph](dependencies.md), [CI jobs](../../.github/workflows/checks.yml) |
+
+## Acceptance and remaining scope
+
+The baseline passed the original library suite, seven Python tests and a browser journey. At runtime commit `18e4f02`, an independent reviewer built the app from a fresh Git archive and repeated these checks on an Apple silicon Mac.
+
+| Check | Local result |
+| --- | --- |
+| Locked dependency install and `npm run check` | Generated files matched, the released library suite passed, and all 37 Node tests passed. |
+| `python3 -m unittest` | All 21 tests passed, including real loopback HTTP requests. |
+| Chromium workflows | Passed against both the source server and the executable extracted from the ZIP. All notebooks were synthetic and external AI replies were simulated. |
+| Mac package | Verified the ad hoc signature, all browser resources and the MIT license, then used the native launcher to start, save a notebook and quit. |
+
+The [developer guide](../development.md) lists the commands. Hosted CI and live provider accounts were outside this local run.
+
+The migration queue is closed. The comparison-and-save contract covers one server per notebook and multiple tabs. Entry editing, batch import and quiz completion keep their own save timing. A universal autosave layer would change when a quiz writes grades. Cross-process synchronization and changes to release signing would need a separate product decision.

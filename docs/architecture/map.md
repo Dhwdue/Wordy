@@ -32,9 +32,9 @@ flowchart LR
 | Model instructions and parsers | `prompts.mjs` | AI requests and the user's prompt editor read the same templates. |
 | CSV/Markdown and JSON backup preferences | `exchange.mjs`, `portable-preferences.mjs` | JSON keeps IDs and study history; provider redaction is delegated to provider-config. |
 | File bytes and ETag | `wordy/notebook.py` | Both HTTP reads and conditional saves use the same file instance. |
-| Tab edits, revision, conflict, recovery | `notebook-store.mjs` | The shell adopts a restore only after disk acknowledgement. Persistence failures have a visible recovery action. |
+| Tab edits, revision, conflict, recovery | `notebook-store.mjs` | The shell adopts a restore only after disk acknowledgement. Pending writes show their status and retry on reconnect. A conflicting edit can be downloaded before reloading. |
 | Local settings, study filters, card history and onboarding markers | `browser-preferences.mjs` | Feature state is in memory; persistence and released browser key encodings are concentrated here. |
-| Provider fields, model choice and secrets | `provider-config.mjs`; `runtime-defaults.json` for cross-runtime identifiers | Provider profiles remain separate. Backups and diagnostics omit credentials. |
+| Provider fields, model choice and secrets | `provider-config.mjs`; `runtime-defaults.json` for cross-runtime identifiers | Each provider keeps its own credentials. Portable backups exclude API keys. |
 | Provider HTTP and readiness | `ai-connection.mjs`, `wordy/codex.py` | UI and worker status ignore older completions for status updates. User-triggered Codex sign-in, ephemeral invocation, timeouts and shutdown retain their original contracts. |
 | Current screen, active entries, file status | `app.js` | Composes owners, first launch, file import/export, quit, poll and save feedback. |
 | Browsing / draft editor | `ledger.mjs` / `entry-editor.mjs` | Selection and sorting stay with the ledger. Entry lookups, form drafts and bulk results stay with the editor. |

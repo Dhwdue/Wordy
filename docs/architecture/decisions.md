@@ -4,6 +4,10 @@
 
 Wordy serves one local notebook to one or more tabs. A database, background synchronization service, or row-level merge would change the file and recovery contracts. `NotebookFile` therefore owns exact-byte revisions, a lock around compare-and-replace, and atomic replacement. The browser notebook store owns the last observed revision, pending edits, serialized writes, retry and conflict recovery. Deleting either owner would spread file or tab ordering rules across HTTP handlers, UI commands and imports. JSON restores retain unknown entry fields. CSV is deliberately a different interchange format.
 
+The tab writes a pending notebook and its base revision in one session-storage record. It can still read the two keys written by earlier versions. It retires those keys once their replacement is durable or the file save is acknowledged. A storage quota failure can leave only the earlier checkpoint on reload, so that checkpoint must keep its original revision.
+
+Feature code decides when an edit is ready to save. A manual edit saves when the user confirms, a CSV batch saves once, and a quiz saves the accumulated grades on completion or exit. The notebook store handles every write after that decision.
+
 ## Author domain rules once
 
 Notebook creation/admission, usage rank, English phrase matching, session eligibility, grading, review rotation, prompt templates and exchange formats live in native modules with no DOM or network dependencies. A draft gets its new ID on admission. An imported JSON entry retains its ID. CSV preserves the released rule of allocating IDs before duplicate filtering. Ledger filters are a single chosen scope; study filters combine selected scopes and prioritize due words. These rules have different end-user meanings.

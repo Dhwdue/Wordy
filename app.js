@@ -1,5 +1,6 @@
 import { studyLabel, setupHTML, quizHTML, learnHTML } from './modules/study-view.mjs';
 import { QuizSession, LearnSession } from './modules/study-session.mjs';
+import { createEntryEditor } from './modules/entry-editor.mjs';
 import { $, esc, dots, GEAR, CHEV, bold, segHTML, placeThumbs, bindSegments } from './modules/ui.mjs';
 import { themeChoices } from './modules/theme.mjs';
 import { codex } from './modules/runtime-defaults.mjs';
@@ -25,7 +26,7 @@ const preferences = createBrowserPreferences(localStorage, {
 const S = {
   ...preferences.read({ wide: innerWidth > 700, legacyPort: location.port === '8766' }),
   entries: [], view: 'ledger', sel: null, scope: { kind: 'all' }, q: '', sortKey: 'new', sortDir: 'desc',
-  draft: '', editing: null, pending: null, busy: false, err: '', quiz: null, learn: null,
+  busy: false, quiz: null, learn: null,
   bridged: false, review: { ids: [], i: 0, dirty: true },
 };
 const promptDrafts = {};
@@ -86,86 +87,9 @@ addEventListener('beforeunload', ev => {
 function askAI(name, ...args) {
   return ai.ask(makePrompt(name, S.settings.prompts, ...args));
 }
-async function add(manual = false) {
-  const t = $('#add').value.trim(); if (!t || S.busy) return;
-  if (manual || !ai.status.configured) {
-    S.pending = { entry: blankEntry(t), typed: t, dup: findDup(t, S.entries) };
-    S.draft = ''; S.editing = null; S.err = ''; render();
-    return document.querySelector('[data-f=meaning]')?.focus();
-  }
-  S.busy = true; S.err = ''; render();
-  try {
-    const j = parseAI(await askAI('entry', t, S.entries));
-    const dup = duplicateForDraft(j, S.entries);
-    S.pending = { entry: entryDraft(j), typed: t, sentence: j.user_sentence, dup };
-    S.editing = null;
-  } catch (e) { S.err = e.message; }
-  S.draft = S.pending ? '' : t;
-  S.busy = false; render();
-}
-async function bulkAdd(lines) {
-  lines = lines.map(l => l.trim()).filter(Boolean); if (!lines.length || S.bulk) return;
-  if (!ai.status.configured) { S.bulkMsg = 'To look up a list of phrases, choose an AI provider above. A CSV with phrase and meaning columns works offline.'; return render(); }
-  S.bulkText = '';   // the lines are captured, so the box can empty now
-  S.bulk = true; S.bulkQ = []; S.bulkDone = 0; S.bulkTotal = lines.length;
-  for (const line of lines) {
-    S.bulkMsg = `${S.bulkDone + 1} / ${lines.length} · ${line}`; render();
-    try {
-      const j = parseAI(await askAI('entry', line, S.entries));
-      const dup = duplicateForDraft(j, S.entries);
-      if (dup) S.bulkQ.push({ line, status: 'dup', dup, j, entry: entryDraft(j) });
-      else { const e = appendEntry(S.entries, entryDraft(j)); await save(); S.bulkQ.push({ line, status: 'added', entry: e }); }
-    } catch (err) { S.bulkQ.push({ line, status: 'fail', error: err.message }); }
-    S.bulkDone++;
-  }
-  S.bulk = false; S.bulkMsg = ''; render();
-}
-const blankEntry = phrase => entryDraft({ phrase, meaning: '', category: 'spoken', use: 3, note: '', example: '', example2: '' });
-// re-ask about one queued line, using whatever is in the phrase box now
-async function bulkRetry(i, form) {
-  const it = S.bulkQ[i]; if (!it || S.bulk) return;
-  const typed = form ? form.querySelector('[data-f=phrase]').value.trim() : it.line;
-  it.busy = true; render();
-  try {
-    const j = parseAI(await askAI('entry', typed || it.line, S.entries));
-    it.entry = entryDraft(j); it.j = j; it.error = null; it.status = 'fail'; it.open = true;
-    const dup = duplicateForDraft(j, S.entries);
-    if (dup) { it.status = 'dup'; it.dup = dup; it.open = false; }
-  } catch (err) { it.error = err.message; }
-  it.busy = false; render();
-}
-function bulkRows() {
-  if (!S.bulkQ?.length) return '';
-  const need = S.bulkQ.map((it, i) => ({ it, i })).filter(({ it }) => it.open || it.status === 'fail' || it.status === 'dup');
-  const inCount = S.bulkQ.filter(x => x.status === 'added' || x.status === 'merged').length;
-  const rows = need.sort((a, b) => (a.it.status === 'fail' ? 0 : 1) - (b.it.status === 'fail' ? 0 : 1) || a.i - b.i).map(({ it, i }) => {
-    if (it.open) return `<div class="queue-row"><div style="grid-column:1/-1">${formHTML(it.entry || blankEntry(it.line), 'bulk', { typed: it.line, qi: i, busy: it.busy })}</div></div>`;
-    if (it.status === 'fail') return `<div class="queue-row err"><span><span class="raw">${esc(it.line)}</span> <span class="muted">${esc(it.error || 'no reply')}</span></span>
-      <span class="st"><button class="btn t" data-q="fix" data-i="${i}">Fix</button><button class="btn t" data-q="retry" data-i="${i}" ${it.busy ? 'disabled' : ''}>${it.busy ? '…' : 'Ask again'}</button><button class="btn t" data-q="skip" data-i="${i}">Skip</button></span></div>`;
-    const sentence = (it.j?.user_sentence || '').trim();
-    return `<div class="queue-row"><span><span class="ph">${esc(it.dup.phrase)}</span> <span class="zh">${esc(it.dup.meaning)}</span> <span class="muted">already in the list</span>
-      <div class="muted" style="font-size:12.5px">${sentence ? 'would add: ' + esc(sentence) : 'nothing new in this line'}</div></span>
-      <span class="st">${sentence ? `<button class="btn t" data-q="merge" data-i="${i}">Merge</button>` : ''}<button class="btn t" data-q="skip" data-i="${i}">Skip</button></span></div>`;
-  }).join('');
-  const summary = S.bulk ? '' : `<p class="muted" style="margin:10px 2px 0">${inCount} saved${need.length ? ` · ${need.length} need you` : ''}</p>`;
-  return (rows ? `<div class="pane glass" style="margin-top:12px;max-width:860px">${rows}</div>` : '') + summary;
-}
-async function importCSV(text) {
-  const r = fromCSV(text, S.entries);
-  if (r.entries.length) {
-    const fresh = uniqueCsvEntries(r.entries, S.entries);
-    if (!confirm(`Add ${fresh.length} entries from this CSV (${r.entries.length - fresh.length} already in the list)?`)) return;
-    S.entries.push(...fresh); await save(); S.bulkMsg = `Added ${fresh.length} from CSV.`; return render();
-  }
-  bulkAdd(r.lines);
-}
-async function regen(form, which, btn) {
-  const e = { ex1: '', ex2: '' }; readForm(form, e);
-  btn.disabled = true; btn.textContent = '…';
-  try { form.querySelector(`[data-f=${which}]`).value = (await askAI('example', e)).trim().replace(/^["']|["']$/g, ''); }
-  catch (err) { alert(err.message); }
-  btn.disabled = false; btn.textContent = '↻';
-}
+const entryEditor = createEntryEditor({
+  main: $('#main'), entries: () => S.entries, ai, askAI, save, render, openChat: id => chat.open(id),
+});
 
 bindSpeech(document);
 const chat = createExpressionChat({
@@ -183,7 +107,7 @@ function updateChatTarget() {
   } else if (S.view === 'learn' && S.learn) {
     chat.setTarget(S.learn.phase === 'cards' ? S.learn.words[S.learn.ci] : null, true);
   } else {
-    const id = S.editing || S.sel;
+    const id = entryEditor.editingId || S.sel;
     const entry = id ? S.entries.find(e => e.id === id) : null;
     chat.setTarget(entry, !['settings', 'setup', 'lsetup'].includes(S.view));
   }
@@ -207,38 +131,6 @@ function visible() {
   });
   return r;
 }
-function formHTML(e, mode, extra = {}) {
-  const configured = ai.status.configured;
-  const udots = [1, 2, 3, 4, 5].map(u => `<span class="udot ${u <= e.use ? 'on' : ''}" data-u="${u}">●</span>`).join('');
-  const typed = extra.typed && extra.sentence && extra.sentence !== extra.typed ? `<div class="typed">you typed: ${esc(extra.typed)}</div>` : '';
-  const dup = extra.dup ? `<div class="dup">Already in the list as <b>${esc(extra.dup.phrase)}</b> — ${esc(extra.dup.meaning)}</div>` : '';
-  const exrow = (f, ph) => `<div class="exrow"><textarea class="field" data-f="${f}" rows="1" placeholder="${ph}">${esc(e[f])}</textarea>${configured ? `<button type="button" class="btn t" data-re="${f}" title="New example">↻</button>` : ''}</div>`;
-  return `<div class="form glass" data-mode="${mode}" data-qi="${extra.qi ?? ''}">
-    <div class="g">
-      <input class="field ph" data-f="phrase" value="${esc(e.phrase)}" placeholder="phrase">
-      <input class="field" data-f="meaning" value="${esc(e.meaning)}" placeholder="意思">
-      <span title="how common">${udots}</span>
-    </div>
-    <div class="segrow">${segHTML('cat', CATS.map(c => [c.key, c.label]), e.category)}</div>
-    ${exrow('ex1', 'example 1')}${typed}
-    ${exrow('ex2', 'example 2')}
-    <input class="field" data-f="note" value="${esc(e.note)}" placeholder="note (tone, caution) — optional" style="margin-top:10px;padding:5px 10px">
-    ${dup}
-    <div class="act">
-      <button class="btn" data-a="save">${extra.dup ? 'Save anyway' : 'Save'}</button>
-      <button class="btn q" data-a="cancel">${mode === 'new' ? 'Discard' : mode === 'bulk' ? 'Skip' : 'Cancel'}</button>
-      ${mode === 'bulk' ? `<button class="btn q" data-q="retry" data-i="${extra.qi}" ${extra.busy ? 'disabled' : ''}>${extra.busy ? '…' : 'Ask again'}</button>` : ''}
-      ${mode === 'edit' && configured ? '<button class="btn t" data-a="ask">Ask about this expression</button>' : ''}
-      ${mode === 'edit' ? `<button class="btn t" data-a="delete" style="color:var(--bad)">Delete</button>` : ''}
-      <div class="r">${mode === 'edit' ? `<label><input type="checkbox" data-f="flag" ${e.flag ? 'checked' : ''}> need work</label><label><input type="checkbox" data-f="star" ${e.star ? 'checked' : ''}> starred</label><span>${e.srs.hits} hit · ${e.srs.misses} miss${e.srs.due ? ' · due ' + e.srs.due : ''}</span>` : ''}</div>
-    </div></div>`;
-}
-function readForm(root, e) {
-  for (const el of root.querySelectorAll('[data-f]')) e[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value.trim();
-  e.category = root.querySelector('.seg button.on').dataset.v;
-  e.use = root.querySelectorAll('.udot.on').length || 3;
-  return e;
-}
 function rowsHTML() {
   const rows = visible();
   if (!rows.length) return `<p class="muted" style="margin-top:20px">Nothing here${S.q ? ' for "' + esc(S.q) + '"' : ''}.</p>`;
@@ -247,7 +139,7 @@ function rowsHTML() {
   let h = `<table><colgroup><col class="c-ph"><col class="c-mn"><col class="c-ex"><col class="c-cat"><col class="c-use"></colgroup>
     <tr>${th('phrase', 'Phrase')}<th>Meaning</th><th>${ex ? 'Examples' : ''}</th>${th('cat', 'Category')}${th('use', 'Use')}</tr>`;
   for (const e of rows) {
-    if (S.editing === e.id) { h += `<tr><td colspan="5" style="padding:8px 0">${formHTML(e, 'edit')}</td></tr>`; continue; }
+    if (entryEditor.editingId === e.id) { h += `<tr><td colspan="5" style="padding:8px 0">${entryEditor.editHTML(e)}</td></tr>`; continue; }
     const ph = (e.flag ? `<mark>${esc(e.phrase)}</mark>` : esc(e.phrase)) + (e.star ? ' <span class="star on">★</span>' : '') + spk(e.phrase);
     h += `<tr class="row ${S.sel === e.id ? 'sel' : ''}" data-id="${e.id}"><td class="ph">${ph}</td><td>${esc(e.meaning)}${ex && e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</td><td class="exc">${ex ? `<div>${esc(e.ex1)}</div>${e.ex2 ? `<div>${esc(e.ex2)}</div>` : ''}` : ''}</td><td class="cat">${label(e.category)}</td><td>${dots(e.use)}</td></tr>`;
   }
@@ -335,9 +227,7 @@ function welcomeHTML() {
 function ledgerHTML() {
   const empty = !S.entries.length;
   const card = empty ? '' : reviewHTML();
-  return `<div class="top add-row">${expandBtn()}<input id="add" class="field" aria-label="Word or phrase to add" value="${esc(S.draft)}" placeholder="${!ai.status.configured ? 'Add a word or phrase' : 'Add a word or phrase, with an example if you have one'}" ${S.busy ? 'disabled' : ''}><button class="btn" id="addbtn" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Thinking…' : 'Add'}</button></div>
-  ${S.err ? `<div class="err">${esc(S.err)} <button class="btn q" id="add-manual">Enter meaning myself</button></div>` : ''}
-  ${S.pending ? formHTML(S.pending.entry, 'new', S.pending) : ''}
+  return `${entryEditor.addHTML(expandBtn(), S.busy)}
   ${empty ? '<p class="muted">Add your first phrase above. You can enter the meaning yourself or connect AI in Settings.</p>'  : `
   <div class="story glass" id="review" data-id="${S.review.ids[S.review.i]}">${card}</div>
   <div class="tools"><input id="q" class="field" aria-label="Search your notebook" placeholder="Search English or 中文" value="${esc(S.q)}">
@@ -377,7 +267,7 @@ async function startQuiz(explicit) {
     S.busy = false;
   }
   S.quiz = new QuizSession(picked, S.entries, explicit ? 'Just learned' : studyLabel(S.quizCfg), blanks);
-  S.view = 'quiz'; S.editing = null; render();
+  S.view = 'quiz'; entryEditor.edit(null); render();
 }
 function nextQ() {
   S.quiz.advance();
@@ -399,7 +289,7 @@ async function startLearn() {
   catch (e) { alert('Could not write the story (' + e.message + '). Going straight to the cards.'); }
   S.busy = false;
   S.learn = new LearnSession(words, story?.passages);
-  S.view = 'learn'; S.editing = null; render();
+  S.view = 'learn'; entryEditor.edit(null); render();
 }
 function nextPassage() { S.learn.nextPassage(); render(); }
 function stepCard(direction) { S.learn.stepCard(direction); render(); }
@@ -515,15 +405,7 @@ function settingsHTML() {
     <select class="pop" id="prompt-kind">${Object.entries(prompts).map(([key, prompt]) => `<option value="${key}" ${key === promptName ? 'selected' : ''}>${esc(prompt.label)}</option>`).join('')}</select>
     <div id="prompt-fields">${promptFields(promptName)}</div>
   </details>
-  <h2>Add many</h2>
-  <div class="bulkbox glass">
-    <textarea class="field" id="bulk" rows="6" placeholder="one per line — a phrase, or phrase, the sentence you saw it in" ${S.bulk ? 'disabled' : ''}>${esc(S.bulkText || '')}</textarea>
-    <div class="row-btns" style="margin-top:10px;align-items:center">
-      <button class="btn" id="bulkgo" ${S.bulk ? 'disabled' : ''}>${S.bulk ? `Adding ${S.bulkDone + 1} / ${S.bulkTotal}` : 'Add all'}</button>
-      <label class="btn q file-pick">Import CSV<input type="file" id="bulkcsv" accept=".csv,.txt" aria-label="Import CSV"></label>
-      <span class="muted" id="bulkstat">${esc(S.bulkMsg || '')}</span></div>
-  </div>
-  ${bulkRows()}`;
+  ${entryEditor.bulkHTML()}`;
 }
 function download(name, text, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); URL.revokeObjectURL(a.href);
@@ -540,7 +422,7 @@ function render() {
   $('#main').innerHTML = S.view === 'welcome' ? welcomeHTML() : S.view === 'connect' ? connectionHTML(S.settings, providerConfig, ai.status, true) : S.view === 'quiz' ? quizHTML(S.quiz) : S.view === 'learn' ? learnHTML(S.learn, studyLabel(S.learnCfg), S.busy) : S.view === 'settings' ? settingsHTML()
     : S.view === 'setup' || S.view === 'lsetup' ? setupHTML(S.view === 'lsetup', S.view === 'lsetup' ? S.learnCfg : S.quizCfg, S.entries, { busy: S.busy, configured: ai.status.configured, expand: expandBtn() }) : ledgerHTML();
   renderSaveStatus(); paintConnection(S.settings, providerConfig, ai.status);
-  if (S.view === 'ledger') { const c = $('#count'); if (c) c.textContent = visible().length + ' shown'; if (!S.pending && !S.editing && innerWidth > 700) $('#add')?.focus(); }
+  if (S.view === 'ledger') { const c = $('#count'); if (c) c.textContent = visible().length + ' shown'; if (!entryEditor.hasDraft && innerWidth > 700) $('#add')?.focus(); }
   if (S.view === 'quiz' && S.quiz.finished) $('#qdone')?.focus();
   placeThumbs(); updateChatTarget();
 }
@@ -575,11 +457,11 @@ $('#side').addEventListener('click', async ev => {
     location.replace(URL.createObjectURL(closed));
     return;
   }
-  if (b.id === 'quizbtn') { S.view = 'setup'; S.editing = null; return render(); }
-  if (b.id === 'learnbtn') { S.view = 'lsetup'; S.editing = null; return render(); }
+  if (b.id === 'quizbtn') { S.view = 'setup'; entryEditor.edit(null); return render(); }
+  if (b.id === 'learnbtn') { S.view = 'lsetup'; entryEditor.edit(null); return render(); }
   if (b.id === 'gear') { S.view = S.view === 'settings' ? 'ledger' : 'settings'; return render(); }
   if (b.id === 'collapse') { S.side = false; preferences.persist('side', false); return render(); }
-  S.scope = b.dataset.k === 'cat' ? { kind: 'cat', cat: b.dataset.c } : { kind: b.dataset.k }; S.view = 'ledger'; S.editing = null; render();
+  S.scope = b.dataset.k === 'cat' ? { kind: 'cat', cat: b.dataset.c } : { kind: b.dataset.k }; S.view = 'ledger'; entryEditor.edit(null); render();
 });
 $('#main').addEventListener('click', async ev => {
   const t = ev.target, b = t.closest('button');
@@ -597,28 +479,6 @@ $('#main').addEventListener('click', async ev => {
   if (b?.id === 'reconnect') return recheck(true);
   if (b?.id === 'expand') { S.side = true; preferences.persist('side', true); return render(); }
   if (t.closest('.seg')) return;
-  const form = t.closest('.form');
-  if (form) {
-    if (t.matches('.udot')) { const u = +t.dataset.u; form.querySelectorAll('.udot').forEach(x => x.classList.toggle('on', +x.dataset.u <= u)); return; }
-    if (b?.dataset.re) return regen(form, b.dataset.re, b);
-    if (b?.dataset.q === 'retry') return bulkRetry(+b.dataset.i, form);
-    if (!b || !b.dataset.a) return;
-    const mode = form.dataset.mode, isNew = mode === 'new', isBulk = mode === 'bulk';
-    const qit = isBulk ? S.bulkQ[+form.dataset.qi] : null;
-    const e = isBulk ? qit.entry : isNew ? S.pending.entry : S.entries.find(x => x.id === S.editing);
-    if (b.dataset.a === 'ask') return chat.open(e.id);
-    if (b.dataset.a === 'cancel' && isBulk) { qit.open = false; qit.status = 'skipped'; return render(); }
-    if (b.dataset.a === 'save') {
-      const updated = readForm(form, { ...e });
-      if (!updated.phrase || !updated.meaning) return alert('Enter a phrase and a meaning before saving.');
-      Object.assign(e, updated);
-      if (isNew || isBulk) appendEntry(S.entries, e);
-      await save();
-      if (isBulk) { qit.open = false; qit.status = 'added'; return render(); }
-    }
-    if (b.dataset.a === 'delete') { if (!confirm('Delete "' + e.phrase + '"?')) return; S.entries = S.entries.filter(x => x !== e); await save(); }
-    S.pending = null; S.editing = null; return render();
-  }
   if (b?.id === 'qstart') return startQuiz();
   if (b?.id === 'lstart') return startLearn();
   if ((S.view === 'setup' || S.view === 'lsetup') && b?.dataset.f) {
@@ -628,28 +488,14 @@ $('#main').addEventListener('click', async ev => {
     else c[f] = !c[f];
     preferences.persist(learn ? 'learnCfg' : 'quizCfg', c); return render();
   }
-  if (b?.id === 'addbtn' || b?.id === 'add-manual') return add(b.id === 'add-manual');
-  if (b?.id === 'bulkgo') return bulkAdd($('#bulk').value.split('\n'));
-  if (b?.id === 'bulkclear') { S.bulkQ = []; return render(); }
-  if (b?.dataset.q) {
-    const i = +b.dataset.i, it = S.bulkQ[i]; if (!it) return;
-    if (b.dataset.q === 'fix') { it.open = true; it.entry = it.entry || blankEntry(it.line); return render(); }
-    if (b.dataset.q === 'retry') return bulkRetry(i, t.closest('.form'));
-    if (b.dataset.q === 'skip') { it.open = false; it.status = 'skipped'; return render(); }
-    if (b.dataset.q === 'merge') {
-      if (mergeSentence(it.dup, it.j)) { await save(); it.status = 'merged'; it.entry = it.dup; }
-      else it.status = 'skipped';
-      return render();
-    }
-  }
   const th = t.closest('th[data-sort]');
   if (th) { const k = th.dataset.sort; S.sortDir = S.sortKey === k ? (S.sortDir === 'asc' ? 'desc' : 'asc') : (k === 'use' ? 'desc' : 'asc'); S.sortKey = k; const sel = $('#sort'); if (sel) sel.value = ['phrase', 'use'].includes(k) ? k : 'new'; return rerender(); }
   const rv = t.closest('#review');
   if (rv) {
     if (b?.dataset.nav) return stepReview(+b.dataset.nav);
     if (t.closest('[data-edit]') && rv.dataset.id) {
-      S.editing = +rv.dataset.id; S.pending = null; S.q = '';
-      if (!visible().some(e => e.id === S.editing)) S.scope = { kind: 'all' };
+      entryEditor.edit(+rv.dataset.id); S.q = '';
+      if (!visible().some(e => e.id === entryEditor.editingId)) S.scope = { kind: 'all' };
       return render();
     }
     return;
@@ -693,18 +539,16 @@ $('#main').addEventListener('click', async ev => {
 });
 $('#main').addEventListener('dblclick', ev => {
   const row = ev.target.closest('tr.row'); if (!row) return;
-  S.editing = +row.dataset.id; S.sel = null; S.pending = null; render();
+  entryEditor.edit(+row.dataset.id); S.sel = null; render();
 });
 $('#main').addEventListener('input', ev => {
   const t = ev.target;
-  if (t.id === 'add') S.draft = t.value;
   if (t.id === 'review-count' && t.valueAsNumber > MAX_REVIEW_COUNT) t.value = MAX_REVIEW_COUNT;
   if (t.id === 'prompt-text') {
     promptDrafts[promptName] = t.value;
     $('#prompt-state').textContent = t.value === (S.settings.prompts[promptName] || prompts[promptName].template) ? '' : 'Unsaved changes';
   }
   if (t.id === 'q') { S.q = t.value; rerender(); }
-  if (t.id === 'bulk') S.bulkText = t.value;
   if (['s-model', 's-key', 's-base'].includes(t.id)) {
     const field = t.id.slice(2);
     ai.configure(field, t.value);
@@ -727,9 +571,8 @@ $('#main').addEventListener('change', async ev => {
   }
   if (t.id === 'showex') { S.showEx = t.checked; preferences.persist('showEx', t.checked); rerender(); }
   if (t.id === 'sort') { S.sortKey = t.value; S.sortDir = t.value === 'phrase' ? 'asc' : 'desc'; rerender(); }
-  if (t.id === 'bulkcsv' && t.files[0]) t.files[0].text().then(importCSV);
   if (t.id === 'loadjson' && t.files[0]) {
-    if (notebookStore.status !== 'saved' || S.bulk || S.busy) { t.value = ''; return alert('Wait for the current changes to finish saving before importing.'); }
+    if (notebookStore.status !== 'saved' || entryEditor.busy || S.busy) { t.value = ''; return alert('Wait for the current changes to finish saving before importing.'); }
     let entries, prefs;
     try {
       const data = JSON.parse(await t.files[0].text());
@@ -749,7 +592,7 @@ $('#main').addEventListener('change', async ev => {
       refreshTheme();
     }
     preferences.markStarted(firstImport);
-    S.pending = null; S.editing = null; S.sel = null; S.q = ''; S.scope = { kind: 'all' }; S.bulkQ = []; chat.close();
+    entryEditor.reset(); S.sel = null; S.q = ''; S.scope = { kind: 'all' }; chat.close();
     S.view = firstImport ? 'connect' : 'ledger'; render();
   }
 });
@@ -779,20 +622,19 @@ document.addEventListener('keydown', ev => {
     if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); return revealCard(); }
     return;
   }
-  if (ev.key === 'Enter' && ev.target.id === 'add') return add();
   if (S.view === 'setup' || S.view === 'lsetup') {
     if (ev.key === 'Enter') { ev.preventDefault(); return S.view === 'lsetup' ? startLearn() : startQuiz(); }
     if (ev.key === 'Escape') { S.view = 'ledger'; return render(); }
   }
   if (typing) {
     if (ev.key === 'Escape' && ev.target.id === 'q') { S.q = ''; ev.target.value = ''; rerender(); ev.target.blur(); }
-    else if (ev.key === 'Escape' && (S.pending || S.editing)) { S.pending = null; S.editing = null; render(); }
+    else if (ev.key === 'Escape' && (entryEditor.hasDraft)) { entryEditor.cancel(); render(); }
     return;
   }
   if (ev.key === '/') { ev.preventDefault(); $('#q')?.focus(); return; }
   if (ev.key === 'ArrowLeft') return stepReview(-1);
   if (ev.key === 'ArrowRight') return stepReview(1);
-  if (ev.key === 'Escape') { if (S.pending || S.editing) { S.pending = null; S.editing = null; render(); } else if (S.sel) { S.sel = null; markSelection(); } }
+  if (ev.key === 'Escape') { if (entryEditor.hasDraft) { entryEditor.cancel(); render(); } else if (S.sel) { S.sel = null; markSelection(); } }
 });
 load().then(() => {
   render();

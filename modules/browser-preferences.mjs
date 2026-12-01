@@ -1,12 +1,12 @@
 import { studyDefaults } from './study.mjs';
-import { defaultTheme } from './theme.mjs';
+import { themeDefaults } from './theme.mjs';
 
 // These names and encodings are shared with released Mac app versions.
 const storageNames = { quizCfg: 'quiz', learnCfg: 'learn', reviewHistory: 'review' };
 const storageKey = name => 'vocab.' + (storageNames[name] ?? name);
 
 export function createBrowserPreferences(storage, { providers, reviewCount, portablePreferences }) {
-  const notebookDefaults = () => ({ prompts: {}, reviewCount: reviewCount(), ...defaultTheme });
+  const notebookDefaults = () => ({ prompts: {}, reviewCount: reviewCount(), ...themeDefaults });
 
   function readJSON(name) {
     try { return JSON.parse(storage.getItem(storageKey(name))); }
@@ -31,6 +31,7 @@ export function createBrowserPreferences(storage, { providers, reviewCount, port
       const defaults = notebookDefaults();
       const settings = Object.assign({}, defaults, providers.defaults(), storedSettings);
       for (const name of Object.keys(defaults)) settings[name] = local.settings?.[name] ?? defaults[name];
+      if (storedSettings && Object.hasOwn(storedSettings, 'accent') && !local.settings?.accent) settings.accent = 'blue';
       if (providers.migrate(settings, legacyPort)) persist('settings', settings);
       const sidebar = storage.getItem(storageKey('side'));
       return {

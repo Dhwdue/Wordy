@@ -1,6 +1,6 @@
 import { QuizSession, LearnSession } from './modules/study-session.mjs';
 import { $, esc, dots, GEAR, CHEV, bold, segHTML, placeThumbs, bindSegments } from './modules/ui.mjs';
-import { ACCENTS, HLS, applyTheme } from './modules/theme.mjs';
+import { themeChoices } from './modules/theme.mjs';
 import { codex } from './modules/runtime-defaults.mjs';
 import { portablePreferences } from './modules/portable-preferences.mjs';
 import { CATS, starters, label, readNotebook, entryDraft, appendEntry, duplicateForDraft, mergeSentence, findDup } from './modules/notebook.mjs';
@@ -39,9 +39,10 @@ function notify(message) {
   toast.hidden = false; toast.textContent = message;
   toastTimer = setTimeout(() => { toast.hidden = true; }, 2500);
 }
-const isDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
-function refreshTheme() { applyTheme(S.settings, isDark()); }
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTheme);
+function refreshTheme() {
+  document.documentElement.dataset.accent = S.settings.accent;
+  document.documentElement.dataset.hl = S.settings.hl;
+}
 
 // ---------- segmented control ----------
 bindSegments((kind, v) => {
@@ -602,13 +603,14 @@ function promptFields(name) {
     <button class="btn q" id="prompt-reset">Restore default</button><span class="muted" id="prompt-state">${draft !== saved ? 'Unsaved changes' : ''}</span></div>`;
 }
 function settingsHTML() {
-  const s = S.settings, dark = isDark();
-  const sw = (obj, cur, kind, idx) => `<div class="sw">${Object.entries(obj).map(([k, v]) => `<button data-${kind}="${k}" class="${cur === k ? 'on' : ''}" style="--c:${v[idx]}" title="${k}"></button>`).join('')}</div>`;
+  const s = S.settings;
+  const swatches = (kind, label) => `<div class="sw" role="group" aria-label="${label}">${themeChoices[kind].map(name =>
+    `<button type="button" data-${kind}="${name}" aria-pressed="${s[kind] === name}" title="${name}"></button>`).join('')}</div>`;
   return `<div class="top">${expandBtn()}<h2 style="margin:0">Settings</h2></div>
   <div class="set glass">
-    <span>Theme color</span>${sw(ACCENTS, s.accent, 'accent', dark ? 1 : 0)}
-    <span>Need-work color</span>${sw(HLS, s.hl, 'hl', dark ? 2 : 0)}
-    <label for="review-count">Words per card set</label><input class="field" id="review-count" type="number" inputmode="numeric" min="1" max="${MAX_REVIEW_COUNT}" step="1" value="${s.reviewCount}">
+    <span>Theme color</span>${swatches('accent', 'Theme color')}
+    <span>Need-work color</span>${swatches('hl', 'Need-work color')}
+    <label for="review-count">Words per card set</label><input class="field" id="review-count" type="number" inputmode="numeric" min="1" max="${Vocab.MAX_REVIEW_COUNT}" step="1" value="${s.reviewCount}">
     <span>Notebook file</span><p id="notebook-path" class="muted" title="New words and edits are saved here.">${esc(S.dataFile || 'Checking save location…')}</p>
     <span>Notebook files</span><div class="row-btns" style="margin:0"><button class="btn q" data-x="md">Markdown</button><button class="btn q" data-x="csv">CSV</button><button class="btn q" data-x="json">Backup JSON</button><label class="btn q file-pick">Import backup<input type="file" id="loadjson" accept=".json" aria-label="Import backup"></label></div>
   </div>

@@ -82,7 +82,8 @@ test('corrupted settings recover to the same fresh defaults and full storage sti
   const broken = fixture({ 'vocab.review': '{', 'vocab.settings': '{', 'vocab.quiz': '[' });
   assert.deepEqual(broken.read(), fixture().read());
   const malformed = fixture({ 'vocab.settings': JSON.stringify({ profiles: null, prompts: { chat: 5 }, accent: 'missing' }) });
-  assert.deepEqual(malformed.read(), fixture().read());
+  const fallback = fixture().read(); fallback.settings.accent = 'blue';
+  assert.deepEqual(malformed.read(), fallback);
   broken.storage.setItem = () => { throw new Error('quota'); };
   assert.doesNotThrow(() => broken.store.persist('reviewHistory', ['seen']));
   assert.throws(() => broken.store.persist('settings', {}), /quota/);

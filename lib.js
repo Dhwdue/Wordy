@@ -625,8 +625,10 @@ Does it sound natural in writing?
   }
 
   // modules/theme.mjs
-  var ACCENTS = { blue: ["#0071e3", "#0a84ff"], orange: ["#c2570f", "#ff9f0a"], green: ["#1e7a3c", "#30d158"], purple: ["#6b3fb8", "#bf5af2"], teal: ["#0a7b8c", "#5ac8e0"] };
-  var HLS = { yellow: ["#fff3a3", "#3d3400", "#8a7a1e", "#fff8d6"], orange: ["#ffd8b0", "#5a3410", "#a2601f", "#fff1e0"], green: ["#cdf1c9", "#1f4a28", "#3f8a4c", "#e8ffe8"], pink: ["#ffcfe0", "#6b2340", "#a85578", "#ffe8f0"], blue: ["#cfe3ff", "#1f3a66", "#3d6fb8", "#e6f0ff"] };
+  var themeChoices = {
+    accent: ["blue", "orange", "green", "purple", "teal"],
+    hl: ["yellow", "orange", "green", "pink", "blue"]
+  };
 
   // modules/portable-preferences.mjs
   function portablePreferences(source, providers2) {
@@ -634,8 +636,8 @@ Does it sound natural in writing?
     const result = {};
     if (source.settings) {
       const s = source.settings, settings = { ...providers2.portable(s), prompts: {} };
-      if (Object.hasOwn(ACCENTS, s.accent)) settings.accent = s.accent;
-      if (Object.hasOwn(HLS, s.hl)) settings.hl = s.hl;
+      if (themeChoices.accent.includes(s.accent)) settings.accent = s.accent;
+      if (themeChoices.hl.includes(s.hl)) settings.hl = s.hl;
       if (Number.isSafeInteger(s.reviewCount) && s.reviewCount > 0) settings.reviewCount = reviewCount(s.reviewCount);
       for (const name of Object.keys(prompts)) {
         if (typeof s.prompts?.[name] === "string") settings.prompts[name] = s.prompts[name];

@@ -2,19 +2,18 @@ import { notebookDocument } from './notebook.mjs';
 
 // Wordy's file is authoritative; sessionStorage only journals edits awaiting acknowledgement.
 export function createNotebookStore({ request, session, changed = () => {} }) {
-  const dataKey = 'vocab.pendingSave', revisionKey = 'vocab.pendingRevision';
+  const journalKey = 'vocab.pendingWrite';
+  const legacyDataKey = 'vocab.pendingSave', legacyRevisionKey = 'vocab.pendingRevision';
   let pending = null, revision = null;
   let saving = false, replacing = false, conflict = false;
 
   function checkpoint() {
     try {
-      if (pending === null) {
-        session.removeItem(dataKey);
-        session.removeItem(revisionKey);
-      } else {
-        if (revision !== null) session.setItem(revisionKey, revision);
-        session.setItem(dataKey, pending);
-      }
+      if (pending === null) session.removeItem(journalKey);
+      else session.setItem(journalKey, JSON.stringify({ revision, notebook: JSON.parse(pending) }));
+      // Do not retire a legacy checkpoint until the replacement is durable (or acknowledged).
+      session.removeItem(legacyDataKey);
+      session.removeItem(legacyRevisionKey);
     } catch {
       // Storage quota may be exhausted; keep the pending copy in memory for retry/recovery.
     }
@@ -54,9 +53,16 @@ export function createNotebookStore({ request, session, changed = () => {} }) {
       return pending ? 'pending' : 'saved';
     },
     async load() {
-      pending = session.getItem(dataKey);
+      const journal = session.getItem(journalKey);
+      if (journal !== null) {
+        const record = JSON.parse(journal);
+        revision = record.revision;
+        pending = JSON.stringify(record.notebook);
+        return record.notebook;
+      }
+      pending = session.getItem(legacyDataKey);
       if (pending !== null) {
-        revision = session.getItem(revisionKey);
+        revision = session.getItem(legacyRevisionKey);
         return JSON.parse(pending);
       }
       const response = await request('/vocab.json', { cache: 'no-store' });

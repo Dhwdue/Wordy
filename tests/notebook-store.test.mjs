@@ -127,10 +127,63 @@ test('an edit made while importing stays recoverable against its original revisi
   assert.deepEqual(f.disk(), document('imported'));
   assert.deepEqual(JSON.parse(store.pendingBackup), document('edit to prior notebook'));
   await store.save([entry('another pre-import edit')], true);
-  assert.equal(f.journal.get('vocab.pendingRevision'), '1');
   const reloaded = f.open();
   assert.deepEqual(await reloaded.load(), document('another pre-import edit'));
   await reloaded.flush();
   assert.equal(reloaded.status, 'conflict');
   assert.deepEqual(f.disk(), document('imported'));
+});
+
+for (const format of ['legacy', 'current']) test(`quota cannot rebase an older ${format} draft onto acknowledged edits`, async () => {
+  const f = fixture();
+  if (format === 'legacy') {
+    f.journal.set('vocab.pendingSave', JSON.stringify(document('P')));
+    f.journal.set('vocab.pendingRevision', '1');
+  } else {
+    const original = f.open();
+    await original.load();
+    await original.save([entry('P')], false);
+  }
+  const write = f.session.setItem;
+  f.session.setItem = (key, value) => {
+    if (value.length > 200) throw new Error('quota exceeded');
+    write(key, value);
+  };
+  const a = 'A'.repeat(300), b = 'B'.repeat(300);
+  let releaseA;
+  const gate = new Promise(resolve => { releaseA = resolve; });
+  const store = f.open(async (url, options) => {
+    const text = JSON.parse(options.body).entries[0].phrase;
+    if (text === b) throw new Error('offline');
+    if (text === a) await gate;
+    return f.request(url, options);
+  });
+  assert.deepEqual(await store.load(), document('P'));
+  const first = store.save([entry(a)], true);
+  await store.save([entry(b)], true);
+  releaseA(); await first;
+  assert.deepEqual(f.disk(), document(a));
+  assert.equal(store.status, 'pending');
+  const reopened = f.open();
+  assert.deepEqual(await reopened.load(), document('P'));
+  await reopened.flush();
+  assert.deepEqual(f.disk(), document(a), 'reload must not replace an acknowledged notebook with the older journal');
+  assert.equal(reopened.status, 'conflict');
+});
+
+test('a durable checkpoint replaces the legacy pair and reloads both its own bytes and its own revision', async () => {
+  const f = fixture();
+  f.journal.set('vocab.pendingSave', JSON.stringify(document('old')));
+  f.journal.set('vocab.pendingRevision', '1');
+  const store = f.open();
+  await store.load(); await store.save([entry('new')], false);
+  assert.equal(f.journal.size, 1); // The browser can either commit this single record or reject it.
+  assert(!f.journal.has('vocab.pendingSave'));
+  assert(!f.journal.has('vocab.pendingRevision'));
+  const reopened = f.open();
+  assert.deepEqual(await reopened.load(), document('new'));
+  await reopened.flush();
+  assert.equal(f.requests.at(-1).options.headers['If-Match'], '1');
+  assert.deepEqual(f.disk(), document('new'));
+  assert.equal(f.journal.size, 0);
 });

@@ -448,15 +448,15 @@ $('#main').addEventListener('change', async ev => {
     try { await notebookStore.replace(entries); }
     catch (err) { t.value = ''; return alert(err.message); }
     S.entries = entries; S.review = { ids: [], i: 0, dirty: true };
-    preferences.restore(S, prefs);
+    const preferencesSaved = preferences.restore(S, prefs, firstImport);
     if (prefs?.settings) {
       ai.reset();
       for (const name of Object.keys(promptDrafts)) delete promptDrafts[name];
       refreshTheme();
     }
-    preferences.markStarted(firstImport);
     entryEditor.reset(); S.sel = null; S.q = ''; S.scope = { kind: 'all' }; chat.close();
     S.view = firstImport ? 'connect' : 'ledger'; render();
+    if (!preferencesSaved) alert('Your notebook was restored. Some preferences could only be kept in this tab. Keep your backup and import it again when browser storage is available.');
   }
 });
 document.addEventListener('keydown', ev => {

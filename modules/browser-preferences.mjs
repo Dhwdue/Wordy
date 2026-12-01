@@ -17,8 +17,17 @@ export function createBrowserPreferences(storage, { providers, reviewCount, port
     const raw = name === 'side' || name === 'showEx' ? (value ? '1' : '0') : JSON.stringify(value);
     if (name === 'reviewHistory') {
       try { storage.setItem(storageKey(name), raw); }
-      catch { /* A full browser store still permits an in-memory shuffle. */ }
+      catch { return false; } // A full browser store still permits an in-memory shuffle.
     } else storage.setItem(storageKey(name), raw);
+    return true;
+  }
+
+  function markStarted(setupAI) {
+    try {
+      storage.setItem('vocab.started', '1');
+      if (setupAI) storage.setItem('vocab.aiSetupPending', '1');
+      return true;
+    } catch { return false; }
   }
 
   return {
@@ -48,35 +57,38 @@ export function createBrowserPreferences(storage, { providers, reviewCount, port
       if (!notebook.entries.length && (notebook.newNotebook === true || !storage.getItem('vocab.started'))) return 'welcome';
       return storage.getItem('vocab.aiSetupPending') ? 'connect' : 'ledger';
     },
-    markStarted(setupAI) {
-      storage.setItem('vocab.started', '1');
-      if (setupAI) storage.setItem('vocab.aiSetupPending', '1');
-    },
+    markStarted,
     finishSetup() { storage.removeItem('vocab.aiSetupPending'); },
-    restore(state, imported) {
-      // The caller supplies already-validated portable preferences, never credentials.
-      state.reviewHistory = imported?.reviewHistory ?? [];
-      persist('reviewHistory', state.reviewHistory);
-      if (!imported) return;
+    restore(state, imported = {}, setupAI = false) {
+      // The file has already been acknowledged. Keep every recovered preference usable in this
+      // tab and attempt the remaining keys even if the browser cannot persist one of them.
+      state.reviewHistory = imported.reviewHistory ?? [];
+      const keys = ['reviewHistory'];
       if (imported.settings) {
         providers.restore(state.settings, imported.settings);
         for (const name of Object.keys(notebookDefaults())) {
           if (Object.hasOwn(imported.settings, name)) state.settings[name] = imported.settings[name];
         }
-        persist('settings', state.settings);
+        keys.push('settings');
       }
       for (const name of ['quizCfg', 'learnCfg']) {
         if (imported[name]) {
           Object.assign(state[name], imported[name]);
-          persist(name, state[name]);
+          keys.push(name);
         }
       }
       for (const name of ['showEx', 'side', 'chatPos', 'fabPos']) {
         if (Object.hasOwn(imported, name)) {
           state[name] = imported[name];
-          persist(name, state[name]);
+          keys.push(name);
         }
       }
+      let complete = markStarted(setupAI);
+      for (const name of keys) {
+        try { if (!persist(name, state[name])) complete = false; }
+        catch { complete = false; }
+      }
+      return complete;
     },
   };
 }

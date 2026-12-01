@@ -88,3 +88,22 @@ test('corrupted settings recover to the same fresh defaults and full storage sti
   assert.doesNotThrow(() => broken.store.persist('reviewHistory', ['seen']));
   assert.throws(() => broken.store.persist('settings', {}), /quota/);
 });
+
+test('a failed browser write after import retains every setting in memory and saves the remaining groups', () => {
+  const f = fixture(), state = f.read(), write = f.storage.setItem;
+  f.storage.setItem = (key, value) => {
+    if (key === 'vocab.settings') throw new Error('quota exceeded');
+    write(key, value);
+  };
+  const imported = Vocab.notebookPreferences({ settings: { prompts: { chat: 'custom' } },
+    reviewHistory: ['hinge'], side: false, quizCfg: { n: 20 } });
+  assert.equal(f.store.restore(state, imported, true), false);
+  assert.equal(state.settings.prompts.chat, 'custom');
+  assert.equal(f.cells.get('vocab.aiSetupPending'), '1');
+  assert.deepEqual(f.read().reviewHistory, ['hinge']);
+  assert.equal(f.read().quizCfg.n, 20);
+  assert.equal(f.read().side, false);
+  f.storage.setItem = write;
+  assert.equal(f.store.restore(state, imported, true), true);
+  assert.equal(f.read().settings.prompts.chat, 'custom');
+});

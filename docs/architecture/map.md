@@ -1,4 +1,50 @@
-# Wordy architecture inventory
+# Wordy architecture and ownership
+
+The implementation is a local Python HTTP server, a browser application with native modules, and a small Finder launcher. See the [generated direct import graph](dependencies.md), [decisions](decisions.md) and [migration record](progress.md).
+
+## Current runtime
+
+```mermaid
+flowchart LR
+  launcher[Finder launcher] --> http[bridge.py]
+  http --> cfg[LaunchConfig]
+  http --> file[NotebookFile]
+  http --> jobs[Codex worker groups]
+  http --> assets[BrowserAssets]
+  build[Mac builder] --> assets
+  assets --> shell[app.js]
+  shell --> ledger[Ledger and entry editor]
+  shell --> study[Study screens and sessions]
+  shell --> settings[Settings and chat]
+  shell --> prefs[Browser preferences]
+  shell --> journal[Notebook write journal]
+  journal --> http
+  shell --> connection[AI connection]
+  connection --> http
+  connection --> provider[Selected hosted or local endpoint]
+```
+
+| Change or state | Authority | Integration / verification |
+| --- | --- | --- |
+| Entry fields, IDs, JSON validation, duplicates, dates | `modules/notebook.mjs` | Ledger/editor, CSV, study and legacy library. `tests/notebook.test.mjs` and `test.cjs` cover old data and outputs. |
+| Inflected English phrases, blanking and highlighting | `phrases.mjs` | Quiz, stories and UI highlighting share spans. |
+| Scheduling, shuffle, eligibility, retries and reveal state | `study.mjs` and `study-session.mjs` | Selection/count use the same pool. Session transitions run without a browser. Study screen/view handle input and rendering. |
+| Model instructions and parsers | `prompts.mjs` | AI requests and the user's prompt editor read the same templates. |
+| CSV/Markdown and JSON backup preferences | `exchange.mjs`, `portable-preferences.mjs` | JSON keeps IDs and study history; provider redaction is delegated to provider-config. |
+| File bytes and ETag | `wordy/notebook.py` | Both HTTP reads and conditional saves use the same file instance. |
+| Tab edits, revision, conflict, recovery | `notebook-store.mjs` | The shell adopts a restore only after disk acknowledgement. Persistence failures have a visible recovery action. |
+| Local settings, study filters, card history and onboarding markers | `browser-preferences.mjs` | Feature state is in memory; persistence and released browser key encodings are concentrated here. |
+| Provider fields, model choice and secrets | `provider-config.mjs`; `runtime-defaults.json` for cross-runtime identifiers | Provider profiles remain separate. Backups and diagnostics omit credentials. |
+| Provider HTTP and readiness | `ai-connection.mjs`, `wordy/codex.py` | UI and worker status ignore older completions for status updates. User-triggered Codex sign-in, ephemeral invocation, timeouts and shutdown retain their original contracts. |
+| Current screen, active entries, file status | `app.js` | Composes owners, first launch, file import/export, quit, poll and save feedback. |
+| Browsing / draft editor | `ledger.mjs` / `entry-editor.mjs` | Selection and sorting stay with the ledger. Entry lookups, form drafts and bulk results stay with the editor. |
+| Study screen / expression chat / speech | `study-screen.mjs`, `study-view.mjs`, `expression-chat.mjs`, `speech.mjs` | Session state and stale results have feature lifetimes; the shell connects entry selection to chat. |
+| Settings / repeated UI conventions | `settings-panel.mjs`, `connection-view.mjs`, `ui.mjs`, `theme.mjs`, `styles.css` | The stylesheet owns palette and static layout. Dynamic thumb/drag positioning belongs to the corresponding interaction. |
+| Launch flags, paths, auth checks, static files and packaging | `wordy/launch.py`, `bridge.py`, `wordy/assets.py`, `scripts/package.py` | Config and workers are created at startup, not on import. Each server checks its Host/Origin. The build and HTTP server share their private-data-excluding asset catalogue. |
+| Diagnostics and tools | HTTP status, save banner, recovery download, CLI error filtering, automated checks | Synthetic fixtures and provider replies are sufficient for regression tests. The app needs no remote telemetry. |
+
+Parallel change examples: study scheduling can change without changing HTML or the provider adapters. A UI theme change starts in CSS and the theme catalogue. A new prompt edits the prompt definitions. A new provider affects the connection/configuration module and setup UI, not notebook storage. Cross-runtime format/model changes start in the shared catalogue and their contract tests.
+
 
 ## Shipped system at 7456bac
 
@@ -31,11 +77,3 @@ flowchart LR
 | Errors / observability | User-facing errors, save banner, recovery action, status probe, HTTP status and filtered CLI errors. Polling retries unsaved writes. | Keep these signals directly testable; cloud telemetry and persistent prompt logs have no product requirement. |
 | Runtime / release | Python standard library, vanilla browser JavaScript/CSS, Objective-C launcher, PyInstaller, ad hoc signature, MIT and bundled runtime licenses | Public runtime assets must agree between server and builder. No reason to add a production framework or change release signing during this work. |
 | Tests / tooling | `node test.cjs` and `python3 -m unittest` use synthetic data. No release is necessary to verify the source. | Add feature-level behavioral contracts, distribution parity and CI. |
-
-## Decisions
-
-1. Retain whole-file storage and optimistic concurrency. Both the public backup file and the local notebook are human-readable JSON; replacing them with a database or separate writer changes established workflows.
-2. Prefer native browser modules and dependency-free runtime adapters. Split a module when a state transition, external protocol or reusable interaction has its own owner and callers. Keep page-specific DOM layout with its feature.
-3. Preserve the provider privacy boundary. A portable model choice is data; a provider key or Codex login is a machine/browser credential. Verification uses fake services and disposable browser profiles.
-
-4. Native ES modules are the authoring format. The existing standalone `/lib.js` script and synchronous CommonJS export are generated from the same functions with a pinned development-only esbuild. Generating one checked-in compatibility asset preserves direct library users and keeps a clean source checkout runnable with Python alone. A second hand-maintained implementation, browser globals between feature modules, or a production JavaScript toolchain would each cost more to maintain.

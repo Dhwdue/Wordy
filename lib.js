@@ -108,7 +108,8 @@ var Vocab = (() => {
       if (!CATS.some((c) => c.key === entry.category) || !Number.isInteger(entry.use) || entry.use < 1 || entry.use > 5) invalid();
       if (e.srs != null && (typeof e.srs !== "object" || Array.isArray(e.srs))) invalid();
       for (const field of ["star", "flag"]) if (entry[field] != null && typeof entry[field] !== "boolean") invalid();
-      entry.srs = { ...newSchedule(), ...e.srs };
+      const { interval, hits, misses, due } = newSchedule();
+      entry.srs = { interval, hits, misses, due, ...e.srs };
       if (["interval", "hits", "misses"].some((k) => !Number.isSafeInteger(entry.srs[k]) || entry.srs[k] < 0) || entry.srs.due !== null && (typeof entry.srs.due !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.srs.due))) invalid();
       return entry;
     });

@@ -25,7 +25,11 @@ export class QuizSession {
   advance() {
     if (this.q && this.answered === null) return;
     const entry = this.#queue[0]?.entry;
-    this.q = entry ? makeQuestion(entry, this.#all, null, this.#blanks[entry.phrase.toLowerCase()]) : null;
+    if (entry) {
+      const key = entry.phrase.toLowerCase();
+      const blank = Object.hasOwn(this.#blanks, key) ? this.#blanks[key] : undefined;
+      this.q = makeQuestion(entry, this.#all, null, blank);
+    } else this.q = null;
     this.answered = null;
   }
 

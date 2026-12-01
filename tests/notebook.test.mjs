@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendEntry, duplicateForDraft, entryDraft } from '../modules/notebook.mjs';
+import { appendEntry, duplicateForDraft, entryDraft, readNotebook } from '../modules/notebook.mjs';
 import { fromCSV, uniqueCsvEntries } from '../modules/exchange.mjs';
 import { matchPhrase } from '../modules/phrases.mjs';
 
@@ -20,4 +20,9 @@ test('CSV reserves IDs before filtering and retains its distinct import semantic
   assert.equal(entry.id, 19);
   assert.deepEqual(entry.srs, { interval: 0, due: null, misses: 0, hits: 3 });
   assert.deepEqual(matchPhrase('The constructor builds it.', 'constructor'), [4, 15]);
+});
+
+test('legacy backups keep their normalized SRS field order for file round trips', () => {
+  const [entry] = readNotebook({ entries: [{ id: 1, phrase: 'one', srs: { due: null, interval: 4 } }] });
+  assert.equal(JSON.stringify(entry.srs), '{"interval":4,"hits":0,"misses":0,"due":null}');
 });

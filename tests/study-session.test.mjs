@@ -52,3 +52,12 @@ test('translations belong to their passage; cards keep per-card reveal state', a
   lesson.stepCard(1); lesson.stepCard(1);
   assert.equal(lesson.phase, 'done');
 });
+
+test('a phrase can share a name with an Object property without providing an AI blank', () => {
+  const all = words();
+  all[0].phrase = 'constructor';
+  for (const blanks of [undefined, {}, { unrelated: 'An ______ example.' }]) {
+    const quiz = new QuizSession(all, all, 'All', blanks);
+    assert.equal(typeof quiz.q.prompt, 'string');
+  }
+});

@@ -8,6 +8,19 @@ module.exports = async function checkAppearance(page) {
   assert.equal(await accent.getAttribute('aria-pressed'), 'true');
   assert.equal(await highlight.getAttribute('aria-pressed'), 'true');
 
+  const vendor = page.locator('[data-seg="vendor"]');
+  const selected = await vendor.locator('[aria-pressed="true"]').getAttribute('data-v');
+  const alternative = vendor.locator(`button:not([data-v="${selected}"])`).first();
+  const from = await vendor.locator('[aria-pressed="true"]').boundingBox();
+  const to = await alternative.boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
+  assert.equal(await alternative.getAttribute('aria-pressed'), 'true');
+  await vendor.dispatchEvent('pointercancel', { bubbles: true });
+  await page.mouse.move(0, 0); await page.mouse.up();
+  assert.equal(await vendor.locator('[aria-pressed="true"]').getAttribute('data-v'), selected);
+
   const colors = [];
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme });

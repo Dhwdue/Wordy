@@ -10,7 +10,7 @@ function bold(text, phrase) {
   return esc(text.slice(0, m[0])) + '<b>' + esc(text.slice(m[0], m[1])) + '</b>' + esc(text.slice(m[1]));
 }
 
-const segHTML = (name, items, cur) => `<div class="seg" data-seg="${esc(name)}"><i class="thumb"></i>${items.map(([k, l]) => `<button type="button" data-v="${esc(k)}" class="${k === cur ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+const segHTML = (name, items, cur) => `<div class="seg" data-seg="${esc(name)}"><i class="thumb"></i>${items.map(([k, l]) => `<button type="button" data-v="${esc(k)}" aria-pressed="${k === cur}" class="${k === cur ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
 const lastThumb = {};
 function placeThumbs(root = document) {
   const segs = root.classList?.contains('seg') ? [root] : root.querySelectorAll('.seg');   // root can be one control or a whole subtree
@@ -29,10 +29,17 @@ function placeThumbs(root = document) {
   });
 }
 export function bindSegments(onSelect) {
-  function select(seg, b) {
-    seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  function highlight(seg, selected) {
+    for (const button of seg.querySelectorAll('button')) {
+      button.classList.toggle('on', button === selected);
+      button.setAttribute('aria-pressed', String(button === selected));
+    }
     placeThumbs(seg);
-    onSelect(seg.dataset.seg, b.dataset.v);
+  }
+
+  function select(seg, button) {
+    highlight(seg, button);
+    onSelect(seg.dataset.seg, button.dataset.v);
   }
   document.addEventListener('click', ev => {
     const b = ev.target.closest('.seg button');
@@ -48,7 +55,7 @@ export function bindSegments(onSelect) {
   const segAim = (seg, clientX) => nearestSeg(seg, clientX - seg.getBoundingClientRect().left);
   document.addEventListener('pointerdown', ev => {
     const seg = ev.target.closest('.seg'); if (!seg || ev.button || seg.closest('fieldset:disabled')) return;
-    drag = { seg, x0: ev.clientX, hit: ev.target.closest('button'), moved: false };
+    drag = { seg, x0: ev.clientX, original: seg.querySelector('button.on'), moved: false };
   });
   document.addEventListener('pointermove', ev => {
     if (!drag) return;
@@ -56,8 +63,7 @@ export function bindSegments(onSelect) {
     drag.moved = true; drag.seg.classList.add('drag');
     const b = segAim(drag.seg, ev.clientX);
     if (b.classList.contains('on')) return;
-    drag.seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-    placeThumbs(drag.seg);
+    highlight(drag.seg, b);
   });
   document.addEventListener('pointerup', ev => {
     if (!drag) return; const d = drag; drag = null; d.seg.classList.remove('drag');
@@ -65,7 +71,12 @@ export function bindSegments(onSelect) {
     select(d.seg, segAim(d.seg, ev.clientX));
     d.seg._skip = Date.now();             // swallow the click this drag is about to fire (self-expiring, so a stray one can't stick)
   });
-  document.addEventListener('pointercancel', () => { if (drag) { drag.seg.classList.remove('drag'); drag = null; placeThumbs(); } });
+  document.addEventListener('pointercancel', () => {
+    if (!drag) return;
+    drag.seg.classList.remove('drag');
+    highlight(drag.seg, drag.original);
+    drag = null;
+  });
   addEventListener('resize', () => placeThumbs());
 }
 

@@ -5,30 +5,36 @@ import { parseAI } from './prompts.mjs';
 
 // Manual additions, AI lookups and bulk fixes all go through the same editor and commit path.
 export function createEntryEditor({ main, entries, ai, askAI, save, render, openChat }) {
-  let draft = '', editing = null, pending = null, adding = false, error = '';
-  const bulk = { text: '', active: false, items: [], done: 0, total: 0, message: '' };
+  let draft = '', editing = null, pending = null, activeLookup = null, error = '';
+  const newBatch = (total = 0) => ({ text: '', active: total > 0, items: [], done: 0, total, message: '' });
+  let bulk = newBatch();
   const blankEntry = phrase => entryDraft({ phrase, meaning: '', category: 'spoken', use: 3, note: '', example: '', example2: '' });
 
-  async function lookup(text) {
-    const j = parseAI(await askAI('entry', text, entries()));
-    return { j, entry: entryDraft(j), dup: duplicateForDraft(j, entries()), typed: text, sentence: j.user_sentence };
+  async function lookup(text, notebook) {
+    const j = parseAI(await askAI('entry', text, notebook));
+    return { j, entry: entryDraft(j), dup: duplicateForDraft(j, notebook), typed: text, sentence: j.user_sentence };
   }
 
   async function add(manual = false) {
     const field = $('#add'), text = field.value.trim();
-    if (!text || field.disabled || adding) return;
+    if (!text || field.disabled || activeLookup) return;
     if (manual || !ai.status.configured) {
       pending = { entry: blankEntry(text), typed: text, dup: findDup(text, entries()) };
       draft = ''; editing = null; error = ''; render();
       return main.querySelector('[data-f=meaning]')?.focus();
     }
-    adding = true; error = ''; render();
+    const request = activeLookup = lookup(text, entries());
+    error = ''; render();
     try {
-      pending = await lookup(text);
-      editing = null;
-    } catch (err) { error = err.message; }
+      const found = await request;
+      if (activeLookup !== request) return;
+      pending = found; editing = null;
+    } catch (err) {
+      if (activeLookup !== request) return;
+      error = err.message;
+    }
     draft = pending ? '' : text;
-    adding = false; render();
+    activeLookup = null; render();
   }
 
   async function bulkAdd(lines) {
@@ -38,32 +44,46 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
       bulk.message = 'To look up a list of phrases, choose an AI provider above. A CSV with phrase and meaning columns works offline.';
       return render();
     }
-    Object.assign(bulk, { text: '', active: true, items: [], done: 0, total: lines.length });
+    const notebook = entries();
+    const batch = bulk = newBatch(lines.length);
     for (const line of lines) {
-      bulk.message = `${bulk.done + 1} / ${bulk.total} · ${line}`; render();
+      batch.message = `${batch.done + 1} / ${batch.total} · ${line}`; render();
       try {
-        const result = await lookup(line);
-        if (result.dup) bulk.items.push({ line, status: 'dup', ...result });
+        const result = await lookup(line, notebook);
+        if (bulk !== batch) return; // A backup replaced the notebook while the lookup ran.
+        if (result.dup) batch.items.push({ line, status: 'dup', ...result });
         else {
-          appendEntry(entries(), result.entry);
+          appendEntry(notebook, result.entry);
           await save();
-          bulk.items.push({ line, status: 'added', entry: result.entry });
+          batch.items.push({ line, status: 'added', entry: result.entry });
         }
-      } catch (err) { bulk.items.push({ line, status: 'fail', error: err.message }); }
-      bulk.done++;
+      } catch (err) { batch.items.push({ line, status: 'fail', error: err.message }); }
+      if (bulk !== batch) return;
+      batch.done++;
     }
-    bulk.active = false; bulk.message = ''; render();
+    batch.active = false; batch.message = ''; render();
   }
 
-  async function retry(item, form) {
+  async function retry(item, form, button) {
     if (bulk.active || item.busy) return;
-    const text = form?.querySelector('[data-f=phrase]').value.trim() || item.line;
-    item.busy = true; render();
-    try {
-      const result = await lookup(text);
-      Object.assign(item, result, { error: '', status: result.dup ? 'dup' : 'fail', open: !result.dup });
-    } catch (err) { item.error = err.message; }
-    item.busy = false; render();
+    const batch = bulk;
+    const fields = form && readForm(form);
+    const text = fields?.phrase || item.line;
+    item.busy = true;
+    button.disabled = true; button.textContent = '…';
+    let result, error;
+    try { result = await lookup(text, entries()); } catch (err) { error = err.message; }
+    item.busy = false;
+    if (bulk !== batch || ['skipped', 'added', 'merged'].includes(item.status)) return;
+    if (form && !stillEditing(form, fields)) {
+      // Keep edits made after the retry started, including a replacement form's contents.
+      const retryButton = main.querySelector(`[data-q="retry"][data-i="${bulk.items.indexOf(item)}"]`);
+      if (retryButton) { retryButton.disabled = false; retryButton.textContent = 'Ask again'; }
+      return;
+    }
+    if (!result) item.error = error || 'No reply';
+    else Object.assign(item, result, { error: '', status: result.dup ? 'dup' : 'fail', open: !result.dup });
+    render();
   }
 
   async function importCSV(text) {
@@ -101,19 +121,34 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
         <div class="r">${mode === 'edit' ? `<label><input type="checkbox" data-f="flag" ${e.flag ? 'checked' : ''}> need work</label><label><input type="checkbox" data-f="star" ${e.star ? 'checked' : ''}> starred</label><span>${e.srs.hits} hit · ${e.srs.misses} miss${e.srs.due ? ' · due ' + e.srs.due : ''}</span>` : ''}</div>
       </div></div>`;
   }
-  function readForm(root, e) {
+  function readForm(root) {
+    const e = {};
     for (const el of root.querySelectorAll('[data-f]')) e[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value.trim();
     e.category = root.querySelector('.seg button.on').dataset.v;
     e.use = root.querySelectorAll('.udot.on').length || 3;
     return e;
   }
 
+  function stillEditing(form, original) {
+    if (!form.isConnected) return false;
+    const current = readForm(form);
+    return Object.keys(original).every(field => current[field] === original[field]);
+  }
+
   async function regen(form, which, btn) {
-    const e = { ex1: '', ex2: '' }; readForm(form, e);
+    const fields = readForm(form);
+    const field = form.querySelector(`[data-f=${which}]`);
+    const initial = field.value;
     btn.disabled = true; btn.textContent = '…';
-    try { form.querySelector(`[data-f=${which}]`).value = (await askAI('example', e)).trim().replace(/^["']|["']$/g, ''); }
-    catch (err) { alert(err.message); }
-    btn.disabled = false; btn.textContent = '↻';
+    try {
+      const sentence = await askAI('example', fields);
+      if (field.value === initial && stillEditing(form, fields))
+        field.value = sentence.trim().replace(/^["']|["']$/g, '');
+    } catch (err) {
+      if (form.isConnected) alert(err.message);
+    } finally {
+      btn.disabled = false; btn.textContent = '↻';
+    }
   }
 
   function bulkRows() {
@@ -154,11 +189,11 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
     if (b?.dataset.q) {
       const item = bulk.items[+b.dataset.i];
       if (!item) return;
-      if (b.dataset.q === 'retry') return retry(item, form);
+      if (b.dataset.q === 'retry') return retry(item, form, b);
       if (b.dataset.q === 'fix') { item.open = true; item.entry ||= blankEntry(item.line); }
       if (b.dataset.q === 'skip') { item.open = false; item.status = 'skipped'; }
       if (b.dataset.q === 'merge') {
-        if (mergeSentence(item.dup, item.j)) { await save(); item.status = 'merged'; item.entry = item.dup; }
+        if (mergeSentence(item.dup, item.j)) { item.status = 'merged'; item.entry = item.dup; await save(); }
         else item.status = 'skipped';
       }
       return render();
@@ -178,19 +213,25 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
     if (b.dataset.a === 'ask') return openChat(entry.id);
     if (b.dataset.a === 'cancel' && item) { item.open = false; item.status = 'skipped'; return render(); }
     if (b.dataset.a === 'save') {
-      const updated = readForm(form, { ...entry });
+      const updated = readForm(form);
       if (!updated.phrase || !updated.meaning) return alert('Enter a phrase and a meaning before saving.');
       b.disabled = true;
       Object.assign(entry, updated);
       if (mode !== 'edit') appendEntry(entries(), entry);
+      if (item) { item.open = false; item.status = 'added'; }
+      else { pending = null; editing = null; }
       await save();
-      if (item) { item.open = false; item.status = 'added'; return render(); }
+      if (form.isConnected) render();
+      return;
     }
     if (b.dataset.a === 'delete') {
       if (!confirm('Delete "' + entry.phrase + '"?')) return;
       const list = entries();
       list.splice(list.indexOf(entry), 1);
+      pending = null; editing = null;
       await save();
+      if (form.isConnected) render();
+      return;
     }
     pending = null; editing = null; render();
   });
@@ -198,14 +239,17 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
   return {
     get editingId() { return editing; },
     get hasDraft() { return !!(pending || editing); },
-    get adding() { return adding; },
-    get busy() { return adding || bulk.active || bulk.items.some(item => item.busy); },
-    edit(id) { editing = id; if (id !== null) pending = null; },
-    cancel() { editing = null; pending = null; },
-    reset() { editing = null; pending = null; bulk.items = []; },
+    get adding() { return !!activeLookup; },
+    get busy() { return !!activeLookup || bulk.active || bulk.items.some(item => item.busy); },
+    edit(id) { activeLookup = null; editing = id; if (id !== null) pending = null; },
+    cancel() { activeLookup = null; editing = null; pending = null; },
+    reset() {
+      activeLookup = null; editing = null; pending = null; draft = ''; error = '';
+      bulk = newBatch();
+    },
     editHTML(entry) { return formHTML(entry, 'edit'); },
     addHTML(expand, studyBusy) {
-      const blocked = adding || studyBusy;
+      const blocked = !!activeLookup || studyBusy;
       return `<div class="top add-row">${expand}<input id="add" class="field" aria-label="Word or phrase to add" value="${esc(draft)}" placeholder="${!ai.status.configured ? 'Add a word or phrase' : 'Add a word or phrase, with an example if you have one'}" ${blocked ? 'disabled' : ''}><button class="btn" id="addbtn" ${blocked ? 'disabled' : ''}>${blocked ? 'Thinking…' : 'Add'}</button></div>
       ${error ? `<div class="err">${esc(error)} <button class="btn q" id="add-manual">Enter meaning myself</button></div>` : ''}
       ${pending ? formHTML(pending.entry, 'new', pending) : ''}`;

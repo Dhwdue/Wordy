@@ -1,11 +1,11 @@
 import { createLedger } from './modules/ledger.mjs';
 import { createStudyScreen } from './modules/study-screen.mjs';
 import { createEntryEditor } from './modules/entry-editor.mjs';
-import { $, CHEV, placeThumbs, bindSegments } from './modules/ui.mjs';
+import { $, esc, CHEV, placeThumbs, bindSegments } from './modules/ui.mjs';
 import { createSettingsPanel } from './modules/settings-panel.mjs';
 import { codex } from './modules/runtime-defaults.mjs';
 import { portablePreferences } from './modules/portable-preferences.mjs';
-import { starters, label, readNotebook, entryDraft, appendEntry } from './modules/notebook.mjs';
+import { starters, readNotebook, entryDraft, appendEntry } from './modules/notebook.mjs';
 import { shuffle, reviewCount } from './modules/study.mjs';
 import { makePrompt } from './modules/prompts.mjs';
 import { toMarkdown, toCSV } from './modules/exchange.mjs';
@@ -17,20 +17,20 @@ import { createProviderConfig } from './modules/provider-config.mjs';
 import { createAIConnection } from './modules/ai-connection.mjs';
 import { connectionHTML, paintConnection } from './modules/connection-view.mjs';
 
-const BRIDGE = location.origin;
 const providerConfig = createProviderConfig(codex);
 const notebookPreferences = source => portablePreferences(source, providerConfig);
 const preferences = createBrowserPreferences(localStorage, {
   providers: providerConfig, reviewCount, portablePreferences: notebookPreferences,
 });
-const S = {
+const notebook = {
   ...preferences.read({ wide: innerWidth > 700, legacyPort: location.port === '8766' }),
-  entries: [], view: 'ledger', bridged: false,
+  entries: [],
 };
-const saveSettings = () => preferences.persist('settings', S.settings);
-const ai = createAIConnection(providerConfig, S.settings, {
+let currentView = 'ledger', bridgeOnline = false, notebookPath;
+const saveSettings = () => preferences.persist('settings', notebook.settings);
+const ai = createAIConnection(providerConfig, notebook.settings, {
   fetch, saveSettings,
-  onStatus: () => paintConnection(S.settings, providerConfig, ai.status),
+  onStatus: () => paintConnection(notebook.settings, providerConfig, ai.status),
 });
 // ---------- segmented control ----------
 bindSegments((kind, v) => {
@@ -39,7 +39,7 @@ bindSegments((kind, v) => {
   if (kind === 'vendor' || kind === 'method') {
     let provider = v;
     if (kind === 'vendor' && v === 'openai') {
-      provider = providerConfig.isOpenAI(S.settings.provider) ? S.settings.provider : S.settings.openAIMethod || 'bridge';
+      provider = providerConfig.isOpenAI(notebook.settings.provider) ? notebook.settings.provider : notebook.settings.openAIMethod || 'bridge';
     }
     if (ai.configure('provider', provider)) {
       chat.close(); render();
@@ -52,15 +52,15 @@ bindSegments((kind, v) => {
 const notebookStore = createNotebookStore({ request: window.fetch.bind(window), session: sessionStorage, changed: renderSaveStatus });
 
 async function load() {
-  const notebook = await notebookStore.load();
-  S.entries = readNotebook(notebook);
-  S.view = preferences.firstView(notebook);
+  const data = await notebookStore.load();
+  notebook.entries = readNotebook(data);
+  currentView = preferences.firstView(data);
   settingsPanel.refreshTheme();
 }
 
 function save() {
   ledger.invalidateReview();
-  return notebookStore.save(S.entries, S.bridged);
+  return notebookStore.save(notebook.entries, bridgeOnline);
 }
 
 addEventListener('beforeunload', ev => {
@@ -69,45 +69,45 @@ addEventListener('beforeunload', ev => {
 
 // ---------- AI ----------
 function askAI(name, ...args) {
-  return ai.ask(makePrompt(name, S.settings.prompts, ...args));
+  return ai.ask(makePrompt(name, notebook.settings.prompts, ...args));
 }
 const entryEditor = createEntryEditor({
-  main: $('#main'), entries: () => S.entries, ai, askAI, save, render, openChat: id => chat.open(id),
+  main: $('#main'), entries: () => notebook.entries, ai, askAI, save, render, openChat: id => chat.open(id),
 });
 
 bindSpeech(document);
 const chat = createExpressionChat({
-  lookup: id => S.entries.find(e => e.id === id),
+  lookup: id => notebook.entries.find(e => e.id === id),
   configured: () => ai.status.configured,
   respond: (entry, messages) => askAI('chat', entry, messages),
-  suggestions: () => shuffle(makePrompt('suggestions', S.settings.prompts).split('\n').map(q => q.trim()).filter(Boolean)).slice(0, 3),
-  position: (key, initial) => S[key] ||= initial,
+  suggestions: () => shuffle(makePrompt('suggestions', notebook.settings.prompts).split('\n').map(q => q.trim()).filter(Boolean)).slice(0, 3),
+  position: (key, initial) => notebook[key] ||= initial,
   persistPosition: preferences.persist,
 });
 
-const ledger = createLedger(S, { editor: entryEditor, persist: preferences.persist,
+const ledger = createLedger(notebook, { editor: entryEditor, persist: preferences.persist,
   render, selectionChanged: updateChatTarget });
 
 function updateChatTarget() {
-  if (FULL()) {
+  if (immersiveStudy()) {
     chat.setTarget(study.chatEntry, study.showChat);
   } else {
     const id = ledger.contextId;
-    const entry = id ? S.entries.find(e => e.id === id) : null;
-    chat.setTarget(entry, !['settings', 'setup', 'lsetup'].includes(S.view));
+    const entry = id ? notebook.entries.find(e => e.id === id) : null;
+    chat.setTarget(entry, !['settings', 'setup', 'lsetup'].includes(currentView));
   }
 }
 
 async function recheck(signIn = false) {
   if (ai.status.testing) return;
-  const checking = ai.connect(makePrompt('connection', S.settings.prompts), signIn);
+  const checking = ai.connect(makePrompt('connection', notebook.settings.prompts), signIn);
   render();
   if (await checking) render();
 }
 function renderSaveStatus() {
   const saveState = notebookStore.status;
   $('#savebar').hidden = saveState === 'saved';
-  $('#quit').hidden = !S.bridged;
+  $('#quit').hidden = !bridgeOnline;
   $('#resolve-save').hidden = saveState !== 'conflict';
   const message = { saved: '', saving: 'Saving changes…', pending: 'Changes pending. Wordy will retry.', conflict: 'Another tab saved changes.' }[saveState];
   const saveStatus = $('#save-status');
@@ -115,35 +115,35 @@ function renderSaveStatus() {
 }
 async function checkBridge() {
   const st = await ai.refreshBridge();
-  S.bridged = !!st;
+  bridgeOnline = !!st;
   if (st) {
-    S.dataFile = st.dataFile;
-    const notebookPath = $('#notebook-path');
-    if (notebookPath && st.dataFile) notebookPath.textContent = st.dataFile;
+    notebookPath = st.dataFile;
+    const pathLabel = $('#notebook-path');
+    if (pathLabel && st.dataFile) pathLabel.textContent = st.dataFile;
   }
-  paintConnection(S.settings, providerConfig, ai.status);
+  paintConnection(notebook.settings, providerConfig, ai.status);
   renderSaveStatus();
-  if (S.bridged) void notebookStore.flush();
+  if (bridgeOnline) void notebookStore.flush();
 }
-const FULL = () => S.view === 'quiz' || S.view === 'learn';   // the two views that take over the window
-const expandBtn = () => S.side || FULL() ? '' : `<button class="ic" id="expand" title="Show sidebar" style="flex:none">${CHEV('r')}</button>`;
+const immersiveStudy = () => currentView === 'quiz' || currentView === 'learn';   // the two views that take over the window
+const expandBtn = () => notebook.side || immersiveStudy() ? '' : `<button class="ic" id="expand" title="Show sidebar" style="flex:none">${CHEV('r')}</button>`;
 function welcomeHTML() {
   return `<section class="welcome"><img class="welcome-icon" src="${$('link[rel=icon]').href}" alt="">
     <h1>Welcome to Wordy</h1>
-    <p>Start your notebook with <strong>finicky</strong> and <strong>wiggle room</strong>, or import your own words from a backup.</p>
+    <p>Start your notebook with ${starters.map(word => `<strong>${esc(word.phrase)}</strong>`).join(' and ')}, or import your own words from a backup.</p>
     <div class="row-btns"><button class="btn" id="start-samples">Use starter words</button>
     <label class="btn q file-pick">Choose a backup<input type="file" id="loadjson" accept=".json,application/json" aria-label="Choose a backup"></label>
     <button class="btn t" id="start-empty">Start empty</button></div></section>`;
 }
 const study = createStudyScreen({
-  entries: () => S.entries, configs: { quiz: S.quizCfg, learn: S.learnCfg }, persist: preferences.persist,
-  ask: askAI, configured: () => ai.status.configured, save, render, view: () => S.view,
-  navigate(next) { S.view = next; entryEditor.edit(null); render(); },
+  entries: () => notebook.entries, configs: { quiz: notebook.quizCfg, learn: notebook.learnCfg }, persist: preferences.persist,
+  ask: askAI, configured: () => ai.status.configured, save, render, view: () => currentView,
+  navigate(next) { entryEditor.edit(null); navigate(next); },
 });
 
 // ---------- settings ----------
 const settingsPanel = createSettingsPanel({
-  main: $('#main'), settings: S.settings, persist: value => preferences.persist('settings', value), render,
+  main: $('#main'), settings: notebook.settings, persist: value => preferences.persist('settings', value), render,
   reviewChanged: () => ledger.invalidateReview(true),
 });
 function download(name, text, type) {
@@ -151,18 +151,37 @@ function download(name, text, type) {
 }
 
 // ---------- render + events ----------
+function navigate(next) {
+  currentView = next;
+  render();
+}
+
 function render() {
-  study.sync(S.view);
+  study.sync(currentView);
   settingsPanel.rememberPanel();
-  const onboarding = S.view === 'welcome' || S.view === 'connect';
-  $('#app').className = onboarding ? 'welcome-screen' : FULL() ? 'quiz' : S.side ? '' : 'nosb';
-  $('#side').hidden = FULL() || onboarding;
-  $('#side').innerHTML = ledger.sidebarHTML(S.view, S.bridged);
-  $('#main').innerHTML = S.view === 'welcome' ? welcomeHTML() : S.view === 'connect' ? connectionHTML(S.settings, providerConfig, ai.status, true) : S.view === 'settings' ? settingsPanel.html({ expand: expandBtn(), dataFile: S.dataFile, connection: connectionHTML(S.settings, providerConfig, ai.status), bulk: entryEditor.bulkHTML() })
-    : (FULL() || S.view === 'setup' || S.view === 'lsetup') ? study.html(S.view, expandBtn()) : ledger.html(expandBtn(), study.busy);
-  renderSaveStatus(); paintConnection(S.settings, providerConfig, ai.status);
-  if (S.view === 'ledger' && !entryEditor.hasDraft && innerWidth > 700) $('#add')?.focus();
-  if (S.view === 'quiz' && study.finishedQuiz) $('#qdone')?.focus();
+  const onboarding = currentView === 'welcome' || currentView === 'connect';
+  $('#app').className = onboarding ? 'welcome-screen' : immersiveStudy() ? 'quiz' : notebook.side ? '' : 'nosb';
+  $('#side').hidden = immersiveStudy() || onboarding;
+  $('#side').innerHTML = ledger.sidebarHTML(currentView, bridgeOnline);
+  const main = $('#main');
+  switch (currentView) {
+    case 'welcome': main.innerHTML = welcomeHTML(); break;
+    case 'connect': main.innerHTML = connectionHTML(notebook.settings, providerConfig, ai.status, true); break;
+    case 'settings':
+      main.innerHTML = settingsPanel.html({
+        expand: expandBtn(), dataFile: notebookPath,
+        connection: connectionHTML(notebook.settings, providerConfig, ai.status), bulk: entryEditor.bulkHTML(),
+      });
+      break;
+    case 'setup': case 'lsetup': case 'quiz': case 'learn':
+      main.innerHTML = study.html(currentView, expandBtn());
+      break;
+    case 'ledger': main.innerHTML = ledger.html(expandBtn(), study.busy); break;
+    default: throw new Error('Unknown view: ' + currentView);
+  }
+  renderSaveStatus(); paintConnection(notebook.settings, providerConfig, ai.status);
+  if (currentView === 'ledger' && !entryEditor.hasDraft && innerWidth > 700) $('#add')?.focus();
+  if (currentView === 'quiz' && study.finishedQuiz) $('#qdone')?.focus();
   placeThumbs(); updateChatTarget();
 }
 $('#resolve-save').addEventListener('click', () => {
@@ -173,13 +192,13 @@ $('#resolve-save').addEventListener('click', () => {
 
 
 $('#side').addEventListener('click', async ev => {
-  if (ev.target.closest('#conn')) { S.view = 'settings'; return render(); }
+  if (ev.target.closest('#conn')) return navigate('settings');
   const b = ev.target.closest('button'); if (!b) return;
   if (b.id === 'quit') {
     if (notebookStore.status !== 'saved') { alert('Wait for your vocabulary changes to finish saving before quitting.'); return; }
     if (!confirm('Quit Wordy and stop its background sessions? Unsaved changes will be lost.')) return;
     b.disabled = true;
-    const response = await fetch(BRIDGE + '/quit', { method: 'POST' }).catch(() => null);
+    const response = await fetch('/quit', { method: 'POST' }).catch(() => null);
     if (!response?.ok) {
       b.disabled = false;
       alert('Could not quit Wordy. Try again.');
@@ -190,35 +209,37 @@ $('#side').addEventListener('click', async ev => {
     location.replace(URL.createObjectURL(closed));
     return;
   }
-  if (b.id === 'quizbtn') { S.view = 'setup'; entryEditor.edit(null); return render(); }
-  if (b.id === 'learnbtn') { S.view = 'lsetup'; entryEditor.edit(null); return render(); }
-  if (b.id === 'gear') { S.view = S.view === 'settings' ? 'ledger' : 'settings'; return render(); }
-  if (b.id === 'collapse') { S.side = false; preferences.persist('side', false); return render(); }
-  if (b.dataset.k) { ledger.setScope(b.dataset.k, b.dataset.c); S.view = 'ledger'; render(); }
+  if (b.id === 'quizbtn' || b.id === 'learnbtn') {
+    entryEditor.edit(null);
+    return navigate(b.id === 'quizbtn' ? 'setup' : 'lsetup');
+  }
+  if (b.id === 'gear') return navigate(currentView === 'settings' ? 'ledger' : 'settings');
+  if (b.id === 'collapse') { notebook.side = false; preferences.persist('side', false); return render(); }
+  if (b.dataset.k) { ledger.setScope(b.dataset.k, b.dataset.c); navigate('ledger'); }
 });
 $('#main').addEventListener('click', async ev => {
   const t = ev.target, b = t.closest('button');
   if (study.click(t, b)) return;
   if (b?.id === 'start-samples' || b?.id === 'start-empty') {
     if (b.id === 'start-samples') {
-      for (const word of starters) appendEntry(S.entries, entryDraft(word));
+      for (const word of starters) appendEntry(notebook.entries, entryDraft(word));
     }
-    S.view = 'connect'; preferences.markStarted(true); render();
+    preferences.markStarted(true); navigate('connect');
     return save();
   }
   if (b?.id === 'finish-setup') {
-    preferences.finishSetup(); S.view = 'ledger'; return render();
+    preferences.finishSetup(); return navigate('ledger');
   }
   if (b?.id === 'reconnect') return recheck(true);
-  if (b?.id === 'expand') { S.side = true; preferences.persist('side', true); return render(); }
+  if (b?.id === 'expand') { notebook.side = true; preferences.persist('side', true); return render(); }
   if (t.closest('.seg')) return;
-  if (b?.dataset.star) { const e = S.entries.find(x => x.id === +b.dataset.star); if (e) { e.star = !e.star; await save(); render(); } return; }
+  if (b?.dataset.star) { const e = notebook.entries.find(x => x.id === +b.dataset.star); if (e) { e.star = !e.star; await save(); render(); } return; }
   const ask = t.closest('tr[data-ask]'); if (ask) return chat.open(+ask.dataset.ask);
-  if (S.view === 'settings' && b) {
-    if (b.dataset.x === 'md') download('vocab_list.md', toMarkdown(S.entries), 'text/markdown');
-    if (b.dataset.x === 'csv') download('vocab.csv', '﻿' + toCSV(S.entries), 'text/csv');
+  if (currentView === 'settings' && b) {
+    if (b.dataset.x === 'md') download('vocab_list.md', toMarkdown(notebook.entries), 'text/markdown');
+    if (b.dataset.x === 'csv') download('vocab.csv', '﻿' + toCSV(notebook.entries), 'text/csv');
     if (b.dataset.x === 'json') {
-      const backup = { version: 1, entries: S.entries, preferences: notebookPreferences(S) };
+      const backup = { version: 1, entries: notebook.entries, preferences: notebookPreferences(notebook) };
       download('Wordy-backup.json', JSON.stringify(backup, null, 1), 'application/json');
     }
   }
@@ -229,7 +250,7 @@ $('#main').addEventListener('input', ev => {
     const field = t.id.slice(2);
     ai.configure(field, t.value);
     if (field === 'base') $('#s-key').value = '';
-    paintConnection(S.settings, providerConfig, ai.status);
+    paintConnection(notebook.settings, providerConfig, ai.status);
   }
 });
 $('#main').addEventListener('change', async ev => {
@@ -242,19 +263,19 @@ $('#main').addEventListener('change', async ev => {
       entries = readNotebook(data);
       if (data.preferences !== undefined) prefs = notebookPreferences(data.preferences);
     } catch (err) { t.value = ''; return alert('Could not open this backup. ' + err.message); }
-    if (S.entries.length && !confirm(`Replace your ${S.entries.length} entries with the ${entries.length} in this backup${prefs ? ' and restore its preferences' : ''}?`)) { t.value = ''; return; }
-    const firstImport = S.view === 'welcome';
+    if (notebook.entries.length && !confirm(`Replace your ${notebook.entries.length} entries with the ${entries.length} in this backup${prefs ? ' and restore its preferences' : ''}?`)) { t.value = ''; return; }
+    const firstImport = currentView === 'welcome';
     // Only apply preferences after the file is on disk. A stale tab must not overwrite a newer notebook.
     try { await notebookStore.replace(entries); }
     catch (err) { t.value = ''; return alert(err.message); }
-    S.entries = entries; ledger.reset();
-    const preferencesSaved = preferences.restore(S, prefs, firstImport);
+    notebook.entries = entries; ledger.reset();
+    const preferencesSaved = preferences.restore(notebook, prefs, firstImport);
     if (prefs?.settings) {
       ai.reset();
       settingsPanel.restored();
     }
     chat.close();
-    S.view = firstImport ? 'connect' : 'ledger'; render();
+    navigate(firstImport ? 'connect' : 'ledger');
     if (!preferencesSaved) alert('Your notebook was restored. Some preferences could only be kept in this tab. Keep your backup and import it again when browser storage is available.');
   }
 });
@@ -267,7 +288,7 @@ document.addEventListener('keydown', ev => {
 load().then(() => {
   render();
   checkBridge().then(() => {
-    if (S.settings.provider === 'bridge' && S.settings.autoConnect && ai.status.codexAvailable && ai.status.ready == null && !['welcome', 'connect'].includes(S.view)) void recheck();
+    if (notebook.settings.provider === 'bridge' && notebook.settings.autoConnect && ai.status.codexAvailable && ai.status.ready == null && !['welcome', 'connect'].includes(currentView)) void recheck();
   });
   setInterval(() => { if (!document.hidden || notebookStore.pendingBackup) void checkBridge(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkBridge(); });

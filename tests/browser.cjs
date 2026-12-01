@@ -119,6 +119,7 @@ async function run() {
     assert.deepEqual(JSON.parse(await fs.readFile(notebook, 'utf8')).entries, backup.entries);
     await require('./entry-workflows.cjs')(page, notebook);
     await require('./browser-chat.cjs')(page);
+    await require('./browser-study.cjs')(page);
     assert.deepEqual(errors, []);
     console.log('Browser workflows passed');
   } finally {

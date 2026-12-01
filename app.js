@@ -1,7 +1,7 @@
 import { createStudyScreen } from './modules/study-screen.mjs';
 import { createEntryEditor } from './modules/entry-editor.mjs';
 import { $, esc, dots, GEAR, CHEV, bold, segHTML, placeThumbs, bindSegments } from './modules/ui.mjs';
-import { themeChoices } from './modules/theme.mjs';
+import { createSettingsPanel } from './modules/settings-panel.mjs';
 import { codex } from './modules/runtime-defaults.mjs';
 import { portablePreferences } from './modules/portable-preferences.mjs';
 import { CATS, starters, label, readNotebook, entryDraft, appendEntry, duplicateForDraft, mergeSentence, findDup } from './modules/notebook.mjs';
@@ -27,23 +27,11 @@ const S = {
   entries: [], view: 'ledger', sel: null, scope: { kind: 'all' }, q: '', sortKey: 'new', sortDir: 'desc',
   bridged: false, review: { ids: [], i: 0, dirty: true },
 };
-const promptDrafts = {};
-let promptName = 'entry', promptOpen = false, toastTimer;
 const saveSettings = () => preferences.persist('settings', S.settings);
 const ai = createAIConnection(providerConfig, S.settings, {
   fetch, saveSettings,
   onStatus: () => paintConnection(S.settings, providerConfig, ai.status),
 });
-function notify(message) {
-  const toast = $('#toast'); clearTimeout(toastTimer);
-  toast.hidden = false; toast.textContent = message;
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 2500);
-}
-function refreshTheme() {
-  document.documentElement.dataset.accent = S.settings.accent;
-  document.documentElement.dataset.hl = S.settings.hl;
-}
-
 // ---------- segmented control ----------
 bindSegments((kind, v) => {
   study.selectSegment(kind, v);
@@ -67,7 +55,7 @@ async function load() {
   const notebook = await notebookStore.load();
   S.entries = readNotebook(notebook);
   S.view = preferences.firstView(notebook);
-  refreshTheme();
+  settingsPanel.refreshTheme();
 }
 
 function save() {
@@ -254,35 +242,10 @@ const study = createStudyScreen({
 });
 
 // ---------- settings ----------
-function promptFields(name) {
-  const { label, template } = prompts[name];
-  const tags = [...new Set(template.match(/\{\{\w+\}\}/g) || [])];
-  const saved = S.settings.prompts[name] || template, draft = promptDrafts[name] ?? saved;
-  return `<textarea class="field" id="prompt-text" aria-label="${esc(label)} instructions" rows="8">${esc(draft)}</textarea>
-    ${tags.length ? `<p class="muted">Wordy fills in ${tags.map(t => `<code>${t}</code>`).join(', ')} when it sends the request.</p>` : ''}
-    <div class="prompt-actions"><button class="btn" id="prompt-save">Save prompt</button>
-    <button class="btn q" id="prompt-reset">Restore default</button><span class="muted" id="prompt-state">${draft !== saved ? 'Unsaved changes' : ''}</span></div>`;
-}
-function settingsHTML() {
-  const s = S.settings;
-  const swatches = (kind, label) => `<div class="sw" role="group" aria-label="${label}">${themeChoices[kind].map(name =>
-    `<button type="button" data-${kind}="${name}" aria-pressed="${s[kind] === name}" title="${name}"></button>`).join('')}</div>`;
-  return `<div class="top">${expandBtn()}<h2 style="margin:0">Settings</h2></div>
-  <div class="set glass">
-    <span>Theme color</span>${swatches('accent', 'Theme color')}
-    <span>Need-work color</span>${swatches('hl', 'Need-work color')}
-    <label for="review-count">Words per card set</label><input class="field" id="review-count" type="number" inputmode="numeric" min="1" max="${MAX_REVIEW_COUNT}" step="1" value="${s.reviewCount}">
-    <span>Notebook file</span><p id="notebook-path" class="muted" title="New words and edits are saved here.">${esc(S.dataFile || 'Checking save location…')}</p>
-    <span>Notebook files</span><div class="row-btns" style="margin:0"><button class="btn q" data-x="md">Markdown</button><button class="btn q" data-x="csv">CSV</button><button class="btn q" data-x="json">Backup JSON</button><label class="btn q file-pick">Import backup<input type="file" id="loadjson" accept=".json" aria-label="Import backup"></label></div>
-  </div>
-  ${connectionHTML(s, providerConfig, ai.status)}
-  <details class="glass prompt-editor" ${promptOpen ? 'open' : ''}><summary>AI prompts</summary>
-    <label for="prompt-kind">Choose a prompt</label>
-    <select class="pop" id="prompt-kind">${Object.entries(prompts).map(([key, prompt]) => `<option value="${key}" ${key === promptName ? 'selected' : ''}>${esc(prompt.label)}</option>`).join('')}</select>
-    <div id="prompt-fields">${promptFields(promptName)}</div>
-  </details>
-  ${entryEditor.bulkHTML()}`;
-}
+const settingsPanel = createSettingsPanel({
+  main: $('#main'), settings: S.settings, persist: value => preferences.persist('settings', value), render,
+  reviewChanged() { S.review.ids = []; S.review.i = 0; S.review.dirty = true; },
+});
 function download(name, text, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); URL.revokeObjectURL(a.href);
 }
@@ -290,13 +253,12 @@ function download(name, text, type) {
 // ---------- render + events ----------
 function render() {
   study.sync(S.view);
-  const editor = $('.prompt-editor');
-  if (editor) promptOpen = editor.open;
+  settingsPanel.rememberPanel();
   const onboarding = S.view === 'welcome' || S.view === 'connect';
   $('#app').className = onboarding ? 'welcome-screen' : FULL() ? 'quiz' : S.side ? '' : 'nosb';
   $('#side').hidden = FULL() || onboarding;
   $('#side').innerHTML = sideHTML();
-  $('#main').innerHTML = S.view === 'welcome' ? welcomeHTML() : S.view === 'connect' ? connectionHTML(S.settings, providerConfig, ai.status, true) : S.view === 'settings' ? settingsHTML()
+  $('#main').innerHTML = S.view === 'welcome' ? welcomeHTML() : S.view === 'connect' ? connectionHTML(S.settings, providerConfig, ai.status, true) : S.view === 'settings' ? settingsPanel.html({ expand: expandBtn(), dataFile: S.dataFile, connection: connectionHTML(S.settings, providerConfig, ai.status), bulk: entryEditor.bulkHTML() })
     : (FULL() || S.view === 'setup' || S.view === 'lsetup') ? study.html(S.view, expandBtn()) : ledgerHTML();
   renderSaveStatus(); paintConnection(S.settings, providerConfig, ai.status);
   if (S.view === 'ledger') { const c = $('#count'); if (c) c.textContent = visible().length + ' shown'; if (!entryEditor.hasDraft && innerWidth > 700) $('#add')?.focus(); }
@@ -375,23 +337,6 @@ $('#main').addEventListener('click', async ev => {
   if (row) { S.sel = +row.dataset.id; markSelection(); return; }
   if (S.view === 'ledger' && S.sel && !t.closest('.form') && !t.closest('#review')) { S.sel = null; markSelection(); }
   if (S.view === 'settings' && b) {
-    if (b.dataset.accent) { S.settings.accent = b.dataset.accent; saveSettings(); refreshTheme(); return render(); }
-    if (b.dataset.hl) { S.settings.hl = b.dataset.hl; saveSettings(); refreshTheme(); return render(); }
-    if (b.id === 'prompt-reset') {
-      const field = $('#prompt-text');
-      field.value = prompts[promptName].template; field.dispatchEvent(new Event('input', { bubbles: true }));
-      return;
-    }
-    if (b.id === 'prompt-save') {
-      const field = $('#prompt-text'), template = prompts[promptName].template;
-      const text = field.value.trim() ? field.value : template;
-      const savedPrompts = { ...S.settings.prompts };
-      if (text === template) delete savedPrompts[promptName]; else savedPrompts[promptName] = text;
-      try { preferences.persist('settings', { ...S.settings, prompts: savedPrompts }); }
-      catch { return notify('Couldn’t save this prompt. Your edits are still here.'); }
-      S.settings.prompts = savedPrompts; delete promptDrafts[promptName];
-      field.value = text; $('#prompt-state').textContent = ''; notify('Prompt saved'); return;
-    }
     if (b.dataset.x === 'md') download('vocab_list.md', toMarkdown(S.entries), 'text/markdown');
     if (b.dataset.x === 'csv') download('vocab.csv', '﻿' + toCSV(S.entries), 'text/csv');
     if (b.dataset.x === 'json') {
@@ -406,11 +351,6 @@ $('#main').addEventListener('dblclick', ev => {
 });
 $('#main').addEventListener('input', ev => {
   const t = ev.target;
-  if (t.id === 'review-count' && t.valueAsNumber > MAX_REVIEW_COUNT) t.value = MAX_REVIEW_COUNT;
-  if (t.id === 'prompt-text') {
-    promptDrafts[promptName] = t.value;
-    $('#prompt-state').textContent = t.value === (S.settings.prompts[promptName] || prompts[promptName].template) ? '' : 'Unsaved changes';
-  }
   if (t.id === 'q') { S.q = t.value; rerender(); }
   if (['s-model', 's-key', 's-base'].includes(t.id)) {
     const field = t.id.slice(2);
@@ -421,17 +361,6 @@ $('#main').addEventListener('input', ev => {
 });
 $('#main').addEventListener('change', async ev => {
   const t = ev.target;
-  if (t.id === 'prompt-kind') {
-    promptName = t.value; $('#prompt-fields').innerHTML = promptFields(promptName);
-  }
-  if (t.id === 'review-count') {
-    const n = Number.isSafeInteger(t.valueAsNumber) ? reviewCount(t.valueAsNumber) : S.settings.reviewCount;
-    if (n !== S.settings.reviewCount) {
-      S.settings.reviewCount = n; saveSettings();
-      S.review.ids = []; S.review.i = 0; S.review.dirty = true;
-    }
-    t.value = S.settings.reviewCount;
-  }
   if (t.id === 'showex') { S.showEx = t.checked; preferences.persist('showEx', t.checked); rerender(); }
   if (t.id === 'sort') { S.sortKey = t.value; S.sortDir = t.value === 'phrase' ? 'asc' : 'desc'; rerender(); }
   if (t.id === 'loadjson' && t.files[0]) {
@@ -451,8 +380,7 @@ $('#main').addEventListener('change', async ev => {
     const preferencesSaved = preferences.restore(S, prefs, firstImport);
     if (prefs?.settings) {
       ai.reset();
-      for (const name of Object.keys(promptDrafts)) delete promptDrafts[name];
-      refreshTheme();
+      settingsPanel.restored();
     }
     entryEditor.reset(); S.sel = null; S.q = ''; S.scope = { kind: 'all' }; chat.close();
     S.view = firstImport ? 'connect' : 'ledger'; render();

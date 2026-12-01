@@ -1,0 +1,23 @@
+# Architecture work
+
+Integration branch: `refactor/architecture`, based on `7456bac` (Wordy 0.1.1). Work uses synthetic notebooks only. Production releases, the installed app, and the user's notebook are outside this migration.
+
+## Baseline and work queue
+
+The baseline passes `node test.cjs` and seven Python tests on Python 3.9 / Node 22. The HTTP test needs permission to bind an ephemeral loopback port. The desktop launcher opens the browser, the Python process owns the notebook file, and the browser owns preferences and an unsaved-write journal. See [ownership and contracts](map.md).
+
+| Priority | Evidence at baseline | Alternatives and selected scope | Verification |
+| --- | --- | --- | --- |
+| 1 | Normal saves and backup imports each implement POST /save; session journal and base revision are updated in separate UI handlers. | Keep whole-file optimistic concurrency; consolidate journaling, recovery and conditional writes behind one notebook session. A database migration would change the user's file contract. | Atomic save, 412, offline/reload, concurrent edits, import and recovery |
+| 1 | Provider selection, credential access, readiness, transport and connection tests touch the same UI state. Python and JS each spell the Codex model policy. | Give connection and provider settings distinct interfaces, use one runtime catalogue, retain the three wire formats. | Synthetic auth/HTTP adapters; credential-free export; stale replies |
+| 1 | Routes and the Mac build list the same files separately; import of the server reads configuration and allocates process state. | One asset catalogue; per-server configuration, file and worker ownership. Keep the current loopback HTTP interface. | Route catalogue, launcher and packaged ZIP smoke |
+| 1 | Quiz grading spans UI events, scheduling and retry queue; study count and selection duplicate the scope rule. | Keep study transitions in the domain and reuse a single eligibility rule; the UI renders state and dispatches inputs. | Wrong answer / two correct retries, keyboard and mouse, all filter modes |
+| 2 | Manual, generated and CSV entries initialize overlapping fields; draft IDs are calculated before and at commit time. | Centralize entry identity, creation and duplicate matching; preserve the different CSV and JSON import semantics. | Existing IDs, concurrent drafts, CSV and JSON round trips |
+| 2 | Page scripts implicitly share global state; one click listener handles many unrelated views; pointer and keyboard repeat navigation rules. | Use browser-native modules, assign feature events to owners, isolate reusable UI behavior without a component framework. | Browser workflows, graph and storage/network ownership checks |
+| 2 | No persistent integration suite, import graph constraint or CI workflow. | Run existing tests plus focused contracts, isolated browser journeys and bundle checks in CI. | Clean checkout and offline local verification |
+
+Each applied batch gets a commit, independent review, and verification below. Unresolved product decisions are kept separate from implementable work.
+
+## Batch log
+
+- Baseline inventory and isolated worktrees established. No behavior changes in this record.

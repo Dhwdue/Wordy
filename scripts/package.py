@@ -51,7 +51,7 @@ def main():
         info = app / 'Contents/Info.plist'
         with info.open('rb') as f:
             metadata = plistlib.load(f)
-        metadata.update(CFBundleShortVersionString='0.1.1', CFBundleVersion='2', LSMinimumSystemVersion='11.0')
+        metadata.update(CFBundleShortVersionString='0.1.2', CFBundleVersion='3', LSMinimumSystemVersion='11.0')
         metadata['LSUIElement'] = True  # The browser window contains the Quit button.
         with info.open('wb') as f:
             plistlib.dump(metadata, f)

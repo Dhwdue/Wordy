@@ -105,6 +105,7 @@ class HttpContractTest(unittest.TestCase):
         self.conn.request('GET', '/vocab.json')
         response = self.conn.getresponse()
         initial = response.getheader('ETag')
+        self.assertEqual(response.getheader('Cache-Control'), 'no-store')
         self.assertEqual(json.load(response), {'version': 1, 'entries': [], 'newNotebook': True})
         self.assertFalse(self.path.exists())
         notebook = {'version': 1, 'entries': [{'id': 1, 'phrase': 'take stock'}]}

@@ -1,9 +1,10 @@
+import { QuizSession, LearnSession } from './modules/study-session.mjs';
 import { $, esc, dots, GEAR, CHEV, bold, segHTML, placeThumbs, bindSegments } from './modules/ui.mjs';
 import { ACCENTS, HLS, applyTheme } from './modules/theme.mjs';
 import { codex } from './modules/runtime-defaults.mjs';
 import { portablePreferences } from './modules/portable-preferences.mjs';
 import { CATS, starters, label, readNotebook, entryDraft, appendEntry, duplicateForDraft, mergeSentence, findDup } from './modules/notebook.mjs';
-import { grade, isDue, shuffle, MAX_REVIEW_COUNT, reviewCount, drawReview, pickSession, poolSize, makeQuestion } from './modules/study.mjs';
+import { hasStudyScope, isDue, shuffle, MAX_REVIEW_COUNT, reviewCount, drawReview, pickSession, poolSize } from './modules/study.mjs';
 import { prompts, makePrompt, parseStory, parseQuiz, parseAI } from './modules/prompts.mjs';
 import { toMarkdown, toCSV, fromCSV, uniqueCsvEntries } from './modules/exchange.mjs';
 import { createBrowserPreferences } from './modules/browser-preferences.mjs';
@@ -459,13 +460,13 @@ function cfgLabel(c = S.quizCfg) {
 function setupHTML() {
   const learn = S.view === 'lsetup';
   const c = learn ? S.learnCfg : S.quizCfg, cnt = f => S.entries.filter(f).length;
-  const chip = (on, lab, n, attr) => `<button class="chip ${on ? 'on' : ''}" ${attr}>${lab}${n === undefined ? '' : `<i>${n}</i>`}</button>`;
+  const chip = (on, lab, n, attr) => `<button aria-pressed="${!!on}" class="chip ${on ? 'on' : ''}" ${attr}>${lab}${n === undefined ? '' : `<i>${n}</i>`}</button>`;
   const pool = poolSize(S.entries, c);
   return `<div class="top">${expandBtn()}<h2 style="margin:0">${learn ? 'Learn' : 'Quiz'}</h2></div>
   <div class="sheet glass">
     <div class="srow"><span class="lab">${learn ? 'Words' : 'Questions'}</span><div>${segHTML(learn ? 'ln' : 'qn', QCOUNTS, String(c.n))}</div></div>
     <div class="srow"><span class="lab">From</span><div class="chips">
-      ${chip(!c.cats.length && !c.flag && !c.due && !c.star, 'All', S.entries.length, 'data-f="all"')}
+      ${chip(!hasStudyScope(c), 'All', S.entries.length, 'data-f="all"')}
       ${CATS.map(x => chip(c.cats.includes(x.key), x.label, cnt(e => e.category === x.key), `data-f="cat" data-c="${x.key}"`)).join('')}
       ${chip(c.flag, '<mark>Need work</mark>', cnt(e => e.flag), 'data-f="flag"')}
       ${chip(c.star, '<span class="star on">★</span> Starred', cnt(e => e.star), 'data-f="star"')}
@@ -491,31 +492,15 @@ async function startQuiz(explicit) {
     catch (e) { alert('Could not write questions (' + e.message + '). Using your own examples instead.'); }
     S.busy = false;
   }
-  S.quiz = { label: explicit ? 'Just learned' : cfgLabel(), queue: picked.map(e => ({ e, missed: false, streak: 0 })), order: picked, mark: {}, ai: blanks, total: picked.length, done: 0, streak: 0, best: 0, q: null, answered: null, missedList: [], finished: false };
-  S.view = 'quiz'; S.editing = null; nextQ(); render();
+  S.quiz = new QuizSession(picked, S.entries, explicit ? 'Just learned' : cfgLabel(), blanks);
+  S.view = 'quiz'; S.editing = null; render();
 }
 function nextQ() {
-  const z = S.quiz;
-  if (!z.queue.length) { z.finished = true; z.q = null; save(); return; }
-  const e = z.queue[0].e;
-  z.q = makeQuestion(e, S.entries, null, z.ai?.[e.phrase.toLowerCase()]); z.answered = null;
+  S.quiz.advance();
+  if (S.quiz.finished) save();
 }
 function answer(i) {
-  const z = S.quiz; if (z.answered !== null || !z.q?.choices[i]) return;
-  const item = z.queue.shift(); const ok = z.q.choices[i].ok;
-  z.answered = i;
-  if (!ok) z.mark[item.e.id] = 'x';
-  else if (!z.mark[item.e.id]) z.mark[item.e.id] = 'd';
-  if (ok) {
-    z.streak++; z.best = Math.max(z.best, z.streak); item.streak++;
-    if (!item.missed || item.streak >= 2) { z.done++; grade(item.e, !item.missed); }
-    else z.queue.splice(Math.min(3, z.queue.length), 0, item);
-  } else {
-    z.streak = 0; item.streak = 0;
-    if (!item.missed) { item.missed = true; z.missedList.push(item.e); }
-    z.queue.splice(Math.min(3, z.queue.length), 0, item);
-  }
-  render();
+  if (S.quiz.answer(i)) render();
 }
 function quizHTML() {
   const z = S.quiz;
@@ -527,12 +512,12 @@ function quizHTML() {
       <div class="ctx" style="text-align:center">${right} of ${z.total} right first try · best streak ${z.best}</div>
       <table class="sum" style="table-layout:auto">${z.order.map(e => `<tr data-ask="${e.id}"><td class="ph">${esc(e.phrase)}${spk(e.phrase)}</td><td>${esc(e.meaning)}<div class="muted" style="font-size:12.5px">${bold(e.ex1, e.phrase) || esc(e.ex1)}${spk(e.ex1)}</div></td><td class="${z.mark[e.id] === 'x' ? 'no' : 'ok'}">${z.mark[e.id] === 'x' ? 'missed' : z.mark[e.id] === 'd' ? 'right' : ''}
         <button class="star ${e.star ? 'on' : ''}" data-star="${e.id}" title="Keep in the starred list">★</button></td></tr>`).join('')}</table>
-      <div style="text-align:center"><button class="btn" id="qdone" style="margin-top:18px">Back to list</button></div></div>`;
+      <div style="text-align:center"><button class="btn" id="qback" style="margin-top:18px">Back to list</button></div></div>`;
   } else {
     const q = z.q, a = z.answered, e = q.entry;
     const english = q.type !== 'meaning';   // when the options are English they can each be spoken
     const ch = q.choices.map((c, i) => `<button class="choice ${a === null ? '' : c.ok ? 'ok' : i === a ? 'bad' : ''}" data-i="${i}" ${a === null ? '' : 'disabled'}><em>${i + 1}</em><span>${esc(c.text)}${english ? spk(c.text) : ''}</span></button>`).join('');
-    const after = a === null ? `<div class="after" style="text-align:center">Press ${q.choices.length === 1 ? '1' : '1–' + q.choices.length}${z.queue[0].missed ? ' · missed earlier, needs two in a row' : ''}</div>`
+    const after = a === null ? `<div class="after" style="text-align:center">Press ${q.choices.length === 1 ? '1' : '1–' + q.choices.length}${z.retrying ? ' · missed earlier, needs two in a row' : ''}</div>`
       : `<div class="after"><div class="v">${q.choices[a].ok ? 'Right.' : 'Not quite.'} <b>${esc(e.phrase)}</b>${spk(e.phrase)} — ${esc(e.meaning)}${e.note ? ` <span class="muted">· ${esc(e.note)}</span>` : ''}</div>
          ${[e.ex1, e.ex2].filter(Boolean).map(x => `<div class="ex">${bold(x, e.phrase) || esc(x)}${spk(x)}</div>`).join('')}
          <div style="text-align:center"><button class="btn" id="qnext" style="margin-top:12px">Next</button></div></div>`;
@@ -553,24 +538,13 @@ async function startLearn() {
   try { if (ai.status.configured) story = parseStory(await askAI('story', words), words); }
   catch (e) { alert('Could not write the story (' + e.message + '). Going straight to the cards.'); }
   S.busy = false;
-  S.learn = { words, passages: story ? story.passages : [],
-    phase: story ? 'story' : 'cards', pi: 0, ci: 0, shown: {}, trans: {}, showTrans: false, transBusy: false, transErr: '' };
+  S.learn = new LearnSession(words, story?.passages);
   S.view = 'learn'; S.editing = null; render();
 }
 const marksOf = parts => parts.map((x, k) => ({ x, k })).filter(o => typeof o.x !== 'string');
-function nextPassage() {
-  const L = S.learn;
-  if (L.pi + 1 < L.passages.length) { L.pi++; L.showTrans = false; L.transErr = ''; } else L.phase = 'cards';
-  render();
-}
-// cards are a deck you page through, not a queue: arrows move, space reveals, and a revealed card stays revealed
-function stepCard(d) {
-  const L = S.learn, n = L.words.length;
-  if (L.phase !== 'cards') return;
-  if (L.ci + d >= n) { L.phase = 'done'; return render(); }
-  L.ci = Math.max(0, L.ci + d);
-  render();
-}
+function nextPassage() { S.learn.nextPassage(); render(); }
+function stepCard(direction) { S.learn.stepCard(direction); render(); }
+function revealCard() { S.learn.reveal(); render(); }
 
 // ---- pop-ups that sit outside #main, so a re-render cannot wipe them ----
 const killPops = () => { document.querySelectorAll('.peek').forEach(x => x.remove()); document.querySelectorAll('.tw.open').forEach(w => w.classList.remove('open')); };
@@ -632,12 +606,10 @@ async function translateSelection(sel) {
 
 async function translatePassage() {
   const L = S.learn;
-  if (L.trans[L.pi]) { L.showTrans = !L.showTrans; return render(); }   // already have it: just toggle
-  const plain = L.passages[L.pi].map(x => typeof x === 'string' ? x : x.shown).join('');
-  L.showTrans = true; L.transBusy = true; render();
-  try { L.trans[L.pi] = await askAI('translate', plain); }
-  catch (e) { L.transErr = e.message; L.showTrans = false; }
-  L.transBusy = false; render();
+  const completion = L.toggleTranslation(text => askAI('translate', text));
+  render();
+  await completion;
+  if (S.learn === L && S.view === 'learn') render();
 }
 function learnHTML() {
   const L = S.learn;
@@ -660,13 +632,13 @@ function learnHTML() {
       <div class="lcard">
         <div class="lphrase">${esc(e.phrase)}${spk(e.phrase)}</div>
         <div class="lmeta">${esc(label(e.category))}${e.flag ? ' · need work' : ''}</div>
-        <div class="lback ${shown ? 'on' : ''}"><div class="m">${esc(e.meaning)}</div>
+        <div aria-hidden="${!shown}" class="lback ${shown ? 'on' : ''}"><div class="m">${esc(e.meaning)}</div>
           ${e.ex1 ? `<div class="x">${bold(e.ex1, e.phrase) || esc(e.ex1)}${spk(e.ex1)}</div>` : ''}
           ${e.note ? `<div class="x">${esc(e.note)}</div>` : ''}</div>
       </div></div></div>
       <div class="ltray">
         <button class="arw ${L.ci ? '' : 'off'}" id="lprev" title="Previous">‹</button>
-        <button class="btn ${shown ? 'q' : ''}" id="lshow">${shown ? 'Hide meaning' : 'Show meaning'}</button>
+        <button class="btn ${shown ? 'q' : ''}" id="lshow" aria-expanded="${shown}">${shown ? 'Hide meaning' : 'Show meaning'}</button>
         <button class="arw" id="lnextc" title="Next">›</button>
       </div>`;
   }
@@ -680,12 +652,12 @@ function learnHTML() {
   return top(`Reading ${L.pi + 1} of ${L.passages.length}`, esc(cfgLabel(S.learnCfg))) + `<div class="qwrap"><div class="lwrap">
     <div class="lstep">Written for the ${marksOf(parts).length} word${marksOf(parts).length === 1 ? '' : 's'} in this passage.</div>
     <div class="prose"><p>${body}</p></div>
-    ${L.showTrans ? `<div class="ltrans">${L.transBusy ? '<p class="muted">Translating…</p>'
-      : (L.trans[L.pi] || '').split(/\n\n+/).map(x => `<p>${esc(x.trim())}</p>`).join('')}</div>` : ''}
-    ${L.transErr ? `<div class="err">${esc(L.transErr)}</div>` : ''}
+    ${L.translation?.visible ? `<div class="ltrans">${L.translation?.pending ? '<p class="muted">Translating…</p>'
+      : (L.translation?.text || '').split(/\n\n+/).map(x => `<p>${esc(x.trim())}</p>`).join('')}</div>` : ''}
+    ${L.translation?.error ? `<div class="err">${esc(L.translation?.error)}</div>` : ''}
   </div></div><div class="ltray">
     <span class="lead">Highlight for a translation.</span>
-    <button class="btn q" id="ltrans" ${L.transBusy ? 'disabled' : ''}>${L.showTrans && !L.transBusy ? 'Hide 中文' : '中文'}</button>
+    <button class="btn q" id="ltrans" ${L.translation?.pending ? 'disabled' : ''}>${L.translation?.visible && !L.translation?.pending ? 'Hide 中文' : '中文'}</button>
     <button class="btn" id="lnext">${last ? 'Now the cards' : 'Next passage'}</button>
   </div>`;
 }
@@ -697,7 +669,7 @@ function learnClick(t, b) {
   if (L.phase === 'cards') {
     if (b?.id === 'lprev') return stepCard(-1);
     if (b?.id === 'lnextc') return stepCard(1);
-    if (b?.id === 'lshow' || t.closest('.lcard')) { L.shown[L.ci] = !L.shown[L.ci]; return render(); }
+    if (b?.id === 'lshow' || t.closest('.lcard')) { return revealCard(); }
     return;
   }
   if (L.phase !== 'story') return;
@@ -884,7 +856,7 @@ $('#main').addEventListener('click', async ev => {
   if (S.view === 'quiz') {
     if (b?.classList.contains('choice')) return answer(+b.dataset.i);
     if (b?.id === 'qnext') { nextQ(); return render(); }
-    if (b?.id === 'qdone') { S.quiz = null; S.view = 'ledger'; await save(); return render(); }
+    if (b?.id === 'qdone' || b?.id === 'qback') { S.quiz = null; S.view = 'ledger'; await save(); return render(); }
   }
   if (S.view === 'settings' && b) {
     if (b.dataset.accent) { S.settings.accent = b.dataset.accent; saveSettings(); refreshTheme(); return render(); }
@@ -1002,7 +974,7 @@ document.addEventListener('keydown', ev => {
     if (L.phase !== 'cards') return;
     if (ev.key === 'ArrowLeft') { ev.preventDefault(); return stepCard(-1); }
     if (ev.key === 'ArrowRight') { ev.preventDefault(); return stepCard(1); }
-    if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); L.shown[L.ci] = !L.shown[L.ci]; return render(); }
+    if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); return revealCard(); }
     return;
   }
   if (ev.key === 'Enter' && ev.target.id === 'add') return add();

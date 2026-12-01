@@ -90,14 +90,14 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
       <div class="segrow">${segHTML('cat', CATS.map(c => [c.key, c.label]), e.category)}</div>
       ${exrow('ex1', 'example 1')}${typed}
       ${exrow('ex2', 'example 2')}
-      <input class="field" data-f="note" value="${esc(e.note)}" placeholder="note (tone, caution) — optional" style="margin-top:10px;padding:5px 10px">
+      <input class="field form-note" data-f="note" value="${esc(e.note)}" placeholder="note (tone, caution) — optional">
       ${dup}
       <div class="act">
         <button class="btn" data-a="save">${extra.dup ? 'Save anyway' : 'Save'}</button>
         <button class="btn q" data-a="cancel">${mode === 'new' ? 'Discard' : mode === 'bulk' ? 'Skip' : 'Cancel'}</button>
         ${mode === 'bulk' ? `<button class="btn q" data-q="retry" data-i="${extra.qi}" ${extra.busy ? 'disabled' : ''}>${extra.busy ? '…' : 'Ask again'}</button>` : ''}
         ${mode === 'edit' && configured ? '<button class="btn t" data-a="ask">Ask about this expression</button>' : ''}
-        ${mode === 'edit' ? `<button class="btn t" data-a="delete" style="color:var(--bad)">Delete</button>` : ''}
+        ${mode === 'edit' ? `<button class="btn t danger" data-a="delete">Delete</button>` : ''}
         <div class="r">${mode === 'edit' ? `<label><input type="checkbox" data-f="flag" ${e.flag ? 'checked' : ''}> need work</label><label><input type="checkbox" data-f="star" ${e.star ? 'checked' : ''}> starred</label><span>${e.srs.hits} hit · ${e.srs.misses} miss${e.srs.due ? ' · due ' + e.srs.due : ''}</span>` : ''}</div>
       </div></div>`;
   }
@@ -121,16 +121,16 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
     const need = bulk.items.map((it, i) => ({ it, i })).filter(({ it }) => it.open || it.status === 'fail' || it.status === 'dup');
     const inCount = bulk.items.filter(x => x.status === 'added' || x.status === 'merged').length;
     const rows = need.sort((a, b) => (a.it.status === 'fail' ? 0 : 1) - (b.it.status === 'fail' ? 0 : 1) || a.i - b.i).map(({ it, i }) => {
-      if (it.open) return `<div class="queue-row"><div style="grid-column:1/-1">${formHTML(it.entry || blankEntry(it.line), 'bulk', { typed: it.line, qi: i, busy: it.busy })}</div></div>`;
+      if (it.open) return `<div class="queue-row"><div class="queue-edit">${formHTML(it.entry || blankEntry(it.line), 'bulk', { typed: it.line, qi: i, busy: it.busy })}</div></div>`;
       if (it.status === 'fail') return `<div class="queue-row err"><span><span class="raw">${esc(it.line)}</span> <span class="muted">${esc(it.error || 'no reply')}</span></span>
         <span class="st"><button class="btn t" data-q="fix" data-i="${i}">Fix</button><button class="btn t" data-q="retry" data-i="${i}" ${it.busy ? 'disabled' : ''}>${it.busy ? '…' : 'Ask again'}</button><button class="btn t" data-q="skip" data-i="${i}">Skip</button></span></div>`;
       const sentence = (it.j?.user_sentence || '').trim();
       return `<div class="queue-row"><span><span class="ph">${esc(it.dup.phrase)}</span> <span class="zh">${esc(it.dup.meaning)}</span> <span class="muted">already in the list</span>
-        <div class="muted" style="font-size:12.5px">${sentence ? 'would add: ' + esc(sentence) : 'nothing new in this line'}</div></span>
+        <div class="muted fine">${sentence ? 'would add: ' + esc(sentence) : 'nothing new in this line'}</div></span>
         <span class="st">${sentence ? `<button class="btn t" data-q="merge" data-i="${i}">Merge</button>` : ''}<button class="btn t" data-q="skip" data-i="${i}">Skip</button></span></div>`;
     }).join('');
-    const summary = bulk.active ? '' : `<p class="muted" style="margin:10px 2px 0">${inCount} saved${need.length ? ` · ${need.length} need you` : ''}</p>`;
-    return (rows ? `<div class="pane glass" style="margin-top:12px;max-width:860px">${rows}</div>` : '') + summary;
+    const summary = bulk.active ? '' : `<p class="muted queue-summary">${inCount} saved${need.length ? ` · ${need.length} need you` : ''}</p>`;
+    return (rows ? `<div class="queue-list glass">${rows}</div>` : '') + summary;
   }
 
   main.addEventListener('input', ({ target }) => {
@@ -214,7 +214,7 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
       return `<h2>Add many</h2>
         <div class="bulkbox glass">
           <textarea class="field" id="bulk" rows="6" placeholder="one per line — a phrase, or phrase, the sentence you saw it in" ${bulk.active ? 'disabled' : ''}>${esc(bulk.text || '')}</textarea>
-    <div class="row-btns" style="margin-top:10px;align-items:center">
+    <div class="row-btns">
       <button class="btn" id="bulkgo" ${bulk.active ? 'disabled' : ''}>${bulk.active ? `Adding ${bulk.done + 1} / ${bulk.total}` : 'Add all'}</button>
       <label class="btn q file-pick">Import CSV<input type="file" id="bulkcsv" accept=".csv,.txt" aria-label="Import CSV"></label>
       <span class="muted" id="bulkstat">${esc(bulk.message || '')}</span></div>

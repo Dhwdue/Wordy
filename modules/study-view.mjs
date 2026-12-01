@@ -15,7 +15,7 @@ export function setupHTML(learn, c, entries, { busy, configured, expand }) {
   const cnt = f => entries.filter(f).length;
   const chip = (on, lab, n, attr) => `<button aria-pressed="${!!on}" class="chip ${on ? 'on' : ''}" ${attr}>${lab}${n === undefined ? '' : `<i>${n}</i>`}</button>`;
   const pool = poolSize(entries, c);
-  return `<div class="top">${expand}<h2 style="margin:0">${learn ? 'Learn' : 'Quiz'}</h2></div>
+  return `<div class="top">${expand}<h2>${learn ? 'Learn' : 'Quiz'}</h2></div>
   <div class="sheet glass">
     <div class="srow"><span class="lab">${learn ? 'Words' : 'Questions'}</span><div>${segHTML(learn ? 'ln' : 'qn', QCOUNTS, String(c.n))}</div></div>
     <div class="srow"><span class="lab">From</span><div class="chips">
@@ -26,7 +26,7 @@ export function setupHTML(learn, c, entries, { busy, configured, expand }) {
       ${chip(c.due, 'Due today', cnt(e => isDue(e)), 'data-f="due"')}
     </div></div>
     ${learn || !configured ? '' : `<div class="srow"><span class="lab">Sentences</span><div>${segHTML('qsrc', [['examples', 'My examples'], ['ai', 'AI writes new ones']], c.src)}</div></div>`}
-    <div style="display:flex;gap:10px;align-items:center">
+    <div class="study-start">
       <button class="btn" id="${learn ? 'lstart' : 'qstart'}" ${busy || !pool ? 'disabled' : ''}>${busy ? (learn ? 'Writing your story…' : 'Writing questions…') : 'Start'}</button>
       ${pool ? '' : '<span class="muted">Nothing matches this selection.</span>'}
       ${learn && configured ? '<span class="muted">Read them in a story, then drill them as cards.</span>' : ''}
@@ -38,19 +38,19 @@ export function quizHTML(z) {
   let body;
   if (z.finished) {
     const right = z.order.filter(e => z.mark[e.id] === 'd').length;
-    body = `<div class="card glass done"><div class="q" style="text-align:center">Done</div>
-      <div class="ctx" style="text-align:center">${right} of ${z.total} right first try · best streak ${z.best}</div>
-      <table class="sum" style="table-layout:auto">${z.order.map(e => `<tr data-ask="${e.id}"><td class="ph">${esc(e.phrase)}${spk(e.phrase)}</td><td>${esc(e.meaning)}<div class="muted" style="font-size:12.5px">${bold(e.ex1, e.phrase) || esc(e.ex1)}${spk(e.ex1)}</div></td><td class="${z.mark[e.id] === 'x' ? 'no' : 'ok'}">${z.mark[e.id] === 'x' ? 'missed' : z.mark[e.id] === 'd' ? 'right' : ''}
+    body = `<div class="card glass done"><div class="q">Done</div>
+      <div class="ctx">${right} of ${z.total} right first try · best streak ${z.best}</div>
+      <table class="sum">${z.order.map(e => `<tr data-ask="${e.id}"><td class="ph">${esc(e.phrase)}${spk(e.phrase)}</td><td>${esc(e.meaning)}<div class="muted fine">${bold(e.ex1, e.phrase) || esc(e.ex1)}${spk(e.ex1)}</div></td><td class="${z.mark[e.id] === 'x' ? 'no' : 'ok'}">${z.mark[e.id] === 'x' ? 'missed' : z.mark[e.id] === 'd' ? 'right' : ''}
         <button class="star ${e.star ? 'on' : ''}" data-star="${e.id}" title="Keep in the starred list">★</button></td></tr>`).join('')}</table>
-      <div style="text-align:center"><button class="btn" id="qback" style="margin-top:18px">Back to list</button></div></div>`;
+      <div class="study-actions"><button class="btn" id="qback">Back to list</button></div></div>`;
   } else {
     const q = z.q, a = z.answered, e = q.entry;
     const english = q.type !== 'meaning';   // when the options are English they can each be spoken
     const ch = q.choices.map((c, i) => `<button class="choice ${a === null ? '' : c.ok ? 'ok' : i === a ? 'bad' : ''}" data-i="${i}" ${a === null ? '' : 'disabled'}><em>${i + 1}</em><span>${esc(c.text)}${english ? spk(c.text) : ''}</span></button>`).join('');
-    const after = a === null ? `<div class="after" style="text-align:center">Press ${q.choices.length === 1 ? '1' : '1–' + q.choices.length}${z.retrying ? ' · missed earlier, needs two in a row' : ''}</div>`
+    const after = a === null ? `<div class="after answer-hint">Press ${q.choices.length === 1 ? '1' : '1–' + q.choices.length}${z.retrying ? ' · missed earlier, needs two in a row' : ''}</div>`
       : `<div class="after"><div class="v">${q.choices[a].ok ? 'Right.' : 'Not quite.'} <b>${esc(e.phrase)}</b>${spk(e.phrase)} — ${esc(e.meaning)}${e.note ? ` <span class="muted">· ${esc(e.note)}</span>` : ''}</div>
          ${[e.ex1, e.ex2].filter(Boolean).map(x => `<div class="ex">${bold(x, e.phrase) || esc(x)}${spk(x)}</div>`).join('')}
-         <div style="text-align:center"><button class="btn" id="qnext" style="margin-top:12px">Next</button></div></div>`;
+         <div class="study-actions"><button class="btn" id="qnext">Next</button></div></div>`;
     body = `<div class="card glass"><div class="q">${esc(q.prompt)}${q.type === 'phrase' ? '' : spk(q.prompt)}</div><div class="ctx">${esc(q.hint)}</div>${ch}${after}</div>`;
   }
   return `<div class="qtop"><button id="qdone">‹ Done</button><span>${z.done} / ${z.total} · streak ${z.streak}</span><span>${esc(z.label)}</span></div><div class="qwrap">${strip}${body}</div>`;
@@ -61,10 +61,10 @@ export function learnHTML(L, scope, busy) {
 
   if (L.phase === 'done') {
     return top('', esc(scope)) + `<div class="qwrap"><div class="card glass done">
-      <div class="q" style="text-align:center">Read through</div>
-      <div class="ctx" style="text-align:center">${L.words.length} word${L.words.length === 1 ? '' : 's'}</div>
-      <table class="sum" style="table-layout:auto">${L.words.map(e => `<tr data-ask="${e.id}"><td class="ph">${esc(e.phrase)}${spk(e.phrase)}</td><td>${esc(e.meaning)}</td></tr>`).join('')}</table>
-      <div style="text-align:center;margin-top:18px;display:flex;gap:9px;justify-content:center">
+      <div class="q">Read through</div>
+      <div class="ctx">${L.words.length} word${L.words.length === 1 ? '' : 's'}</div>
+      <table class="sum">${L.words.map(e => `<tr data-ask="${e.id}"><td class="ph">${esc(e.phrase)}${spk(e.phrase)}</td><td>${esc(e.meaning)}</td></tr>`).join('')}</table>
+      <div class="study-actions study-pair">
         <button class="btn" id="ltest" ${busy ? 'disabled' : ''}>${busy ? 'Writing questions…' : 'Test these now'}</button>
         <button class="btn q" id="ldone2">Back to list</button></div>
     </div></div>`;

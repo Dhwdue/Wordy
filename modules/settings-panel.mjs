@@ -30,13 +30,13 @@ export function createSettingsPanel({ main, settings, persist, render, reviewCha
     const s = settings;
     const swatches = (kind, label) => `<div class="sw" role="group" aria-label="${label}">${themeChoices[kind].map(name =>
       `<button type="button" data-${kind}="${name}" aria-pressed="${s[kind] === name}" title="${name}"></button>`).join('')}</div>`;
-    return `<div class="top">${expand}<h2 style="margin:0">Settings</h2></div>
+    return `<div class="top">${expand}<h2>Settings</h2></div>
     <div class="set glass">
       <span>Theme color</span>${swatches('accent', 'Theme color')}
       <span>Need-work color</span>${swatches('hl', 'Need-work color')}
       <label for="review-count">Words per card set</label><input class="field" id="review-count" type="number" inputmode="numeric" min="1" max="${MAX_REVIEW_COUNT}" step="1" value="${s.reviewCount}">
       <span>Notebook file</span><p id="notebook-path" class="muted" title="New words and edits are saved here.">${esc(dataFile || 'Checking save location…')}</p>
-      <span>Notebook files</span><div class="row-btns" style="margin:0"><button class="btn q" data-x="md">Markdown</button><button class="btn q" data-x="csv">CSV</button><button class="btn q" data-x="json">Backup JSON</button><label class="btn q file-pick">Import backup<input type="file" id="loadjson" accept=".json" aria-label="Import backup"></label></div>
+      <span>Notebook files</span><div class="row-btns"><button class="btn q" data-x="md">Markdown</button><button class="btn q" data-x="csv">CSV</button><button class="btn q" data-x="json">Backup JSON</button><label class="btn q file-pick">Import backup<input type="file" id="loadjson" accept=".json" aria-label="Import backup"></label></div>
     </div>
     ${connection}
     <details class="glass prompt-editor" ${promptOpen ? 'open' : ''}><summary>AI prompts</summary>

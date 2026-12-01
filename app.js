@@ -126,7 +126,7 @@ async function checkBridge() {
   if (bridgeOnline) void notebookStore.flush();
 }
 const immersiveStudy = () => currentView === 'quiz' || currentView === 'learn';   // the two views that take over the window
-const expandBtn = () => notebook.side || immersiveStudy() ? '' : `<button class="ic" id="expand" title="Show sidebar" style="flex:none">${CHEV('r')}</button>`;
+const expandBtn = () => notebook.side || immersiveStudy() ? '' : `<button class="ic" id="expand" title="Show sidebar">${CHEV('r')}</button>`;
 function welcomeHTML() {
   return `<section class="welcome"><img class="welcome-icon" src="${$('link[rel=icon]').href}" alt="">
     <h1>Welcome to Wordy</h1>

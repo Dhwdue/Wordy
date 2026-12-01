@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { themeChoices, themeDefaults } from '../modules/theme.mjs';
 
 test('every persisted swatch name has one light and one dark palette declaration', async () => {
@@ -11,5 +11,14 @@ test('every persisted swatch name has one light and one dark palette declaration
       const selector = `[data-${kind}="${name}"]`;
       assert.equal(css.split(selector).length - 1, 2, selector);
     }
+  }
+});
+
+test('view templates leave static layout and colors to the stylesheet', async () => {
+  const root = new URL('../', import.meta.url);
+  const modules = (await readdir(new URL('modules/', root))).filter(file => file.endsWith('.mjs'));
+  for (const file of ['app.js', 'index.html', ...modules.map(file => 'modules/' + file)]) {
+    const text = await readFile(new URL(file, root), 'utf8');
+    assert.doesNotMatch(text, /\bstyle\s*=\s*["']/, file);
   }
 });

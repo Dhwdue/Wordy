@@ -39,7 +39,7 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
   const review = { ids: [], i: 0, dirty: true };
 
   function rowsHTML(rows) {
-    if (!rows.length) return `<p class="muted" style="margin-top:20px">Nothing here${list.query ? ' for "' + esc(list.query) + '"' : ''}.</p>`;
+    if (!rows.length) return `<p class="muted empty-list">Nothing here${list.query ? ' for "' + esc(list.query) + '"' : ''}.</p>`;
     const ex = notebook.showEx;
     const th = (key, name) => {
       const active = list.sortKey === key;
@@ -50,7 +50,7 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
     let h = `<table><colgroup><col class="c-ph"><col class="c-mn"><col class="c-ex"><col class="c-cat"><col class="c-use"></colgroup>
       <tr>${th('phrase', 'Phrase')}<th>Meaning</th><th>${ex ? 'Examples' : ''}</th>${th('cat', 'Category')}${th('use', 'Use')}</tr>`;
     for (const e of rows) {
-      if (editor.editingId === e.id) { h += `<tr><td colspan="5" style="padding:8px 0">${editor.editHTML(e)}</td></tr>`; continue; }
+      if (editor.editingId === e.id) { h += `<tr><td colspan="5" class="editing-cell">${editor.editHTML(e)}</td></tr>`; continue; }
       const ph = (e.flag ? `<mark>${esc(e.phrase)}</mark>` : esc(e.phrase)) + (e.star ? ' <span class="star on">★</span>' : '') + spk(e.phrase);
       h += `<tr class="row ${list.selected === e.id ? 'sel' : ''}" data-id="${e.id}"><td class="ph">${ph}</td><td>${esc(e.meaning)}${ex && e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</td><td class="exc">${ex ? `<div>${esc(e.ex1)}</div>${e.ex2 ? `<div>${esc(e.ex2)}</div>` : ''}` : ''}</td><td class="cat">${label(e.category)}</td><td>${dots(e.use)}</td></tr>`;
     }
@@ -126,7 +126,8 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
     const day = today();
     const nav = (kind, cat, text, tip) => {
       const count = notebook.entries.filter(e => matchesScope(e, { kind, cat }, day)).length;
-      return `<button class="nav ${on(kind, cat)}" data-k="${kind}" data-c="${cat || ''}"${tip ? ` title="${tip}"` : ''}><span>${text}</span><span>${count}</span></button>`;
+      const selected = on(kind, cat);
+      return `<button class="nav ${selected}" ${selected ? 'aria-current="page"' : ''} data-k="${kind}" data-c="${cat || ''}"${tip ? ` title="${tip}"` : ''}><span>${text}</span><span>${count}</span></button>`;
     };
     return `<div class="sh"><h1 class="brand"><img src="${$('link[rel=icon]').href}" alt="">Wordy</h1><span><button class="ic ${view === 'settings' ? 'on' : ''}" id="gear" title="Settings">${GEAR}</button><button class="ic" id="collapse" title="Hide sidebar">${CHEV('l')}</button></span></div>
     ${nav('all', '', 'All')}

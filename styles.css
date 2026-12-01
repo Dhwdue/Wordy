@@ -82,6 +82,8 @@ main{padding:22px 14px 60px 22px;min-width:0}
 #app.nosb main,#app.quiz main{padding-inline:14px}
 main:has(.set),main:has(.sheet){width:100%;max-width:900px;margin-inline:auto}
 .top{display:flex;gap:8px;align-items:center}
+.top>h2{margin:0}
+#expand{flex:none}
 .add-row{gap:16px;align-items:center}
 .add-row .field{flex:1;min-width:0}
 #addbtn{min-height:34px;flex:none}
@@ -112,6 +114,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px;table-layout:fixed}
 col.c-ph{width:19%}col.c-mn{width:26%}col.c-ex{width:auto}col.c-cat{width:15%}col.c-use{width:78px}
 th{text-align:left;font-weight:600;color:var(--ink2);font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;padding:4px 10px 6px 0;white-space:nowrap}
 th[data-sort]{cursor:pointer}
+th[data-sort]>button{font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:inherit}
 th[data-sort]:hover{color:var(--ink)}
 th .arr{font-size:9px;margin-left:3px}
 td{padding:9px 10px 9px 0;vertical-align:middle;border-top:1px solid var(--hair);overflow-wrap:anywhere}
@@ -138,12 +141,17 @@ tr:hover .spk,.choice:hover .spk,.card .spk,.story:hover .spk,.queue-row:hover .
 .spk:hover{opacity:1;color:var(--accent)}
 @media (prefers-reduced-motion:no-preference){.spk{transition:opacity .12s,color .12s}}
 .muted{color:var(--ink2)}
+.fine{font-size:12.5px}
 .err{color:var(--bad);margin-top:10px}
 /* form */
 .form{padding:16px 18px;margin-top:12px}
 td .form{margin:0}
+td.editing-cell{padding:8px 0}
+.empty-list{margin-top:20px}
 .form .g{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:center}
 .form .ph{font-weight:600}
+.form-note{margin-top:10px;padding:5px 10px}
+.btn.danger{color:var(--bad)}
 .form .exrow{display:flex;gap:6px;align-items:center;margin-top:10px}
 .form textarea{resize:vertical;min-height:34px;line-height:1.4;display:block}
 .form .act{display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap}
@@ -176,6 +184,7 @@ td .form{margin:0}
   .story-nav{min-width:34px}.story-count{display:none}}
 /* quiz setup */
 .sheet{max-width:600px;padding:22px 24px;margin-top:16px}
+.study-start{display:flex;gap:10px;align-items:center}
 .sheet .sh{font-size:17px;font-weight:700;margin-bottom:18px}
 .srow{display:grid;grid-template-columns:118px 1fr;gap:12px;align-items:start;margin-bottom:16px}
 .srow .lab{padding-top:7px;font-size:10.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2)}
@@ -194,7 +203,11 @@ td .form{margin:0}
 .qwrap{min-height:calc(100vh - 130px);display:flex;flex-direction:column;justify-content:center;padding-bottom:40px}
 .card{max-width:560px;width:100%;margin:0 auto;text-align:center;padding:28px 30px}
 .card.done{max-width:760px;text-align:left}
-.sum{width:100%;margin-top:6px}
+.card.done>.q,.card.done>.ctx,.study-actions,.after.answer-hint{text-align:center}
+.study-actions>.btn{margin-top:18px}
+.after .study-actions>.btn{margin-top:12px}
+.study-pair{display:flex;justify-content:center;gap:9px}
+.sum{width:100%;margin-top:6px;table-layout:auto}
 .sum tr{cursor:pointer}
 .sum tr:hover td{background:var(--fill)}
 .sum td{border:0;padding:6px 10px 6px 0;vertical-align:top;text-align:left}
@@ -252,6 +265,7 @@ td .form{margin:0}
 .set{display:grid;grid-template-columns:130px 1fr;gap:14px 14px;align-items:center;padding:18px 20px;margin-top:12px}
 .set .field{max-width:420px}
 .set p{margin:0;overflow-wrap:anywhere}
+.set .row-btns{margin:0}
 #review-count{width:3.6em;padding-inline:4px;text-align:center;appearance:textfield;-moz-appearance:textfield}
 #review-count::-webkit-inner-spin-button,#review-count::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .connection-fields{border:0;margin-inline:0;min-width:0}
@@ -288,6 +302,10 @@ td .form{margin:0}
 .row-btns{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .bulkbox{max-width:860px;padding:16px 18px;margin-top:12px}
 .bulkbox textarea{resize:vertical;line-height:1.5;min-height:120px}
+.bulkbox .row-btns{margin-top:10px}
+.queue-list{margin-top:12px;max-width:860px}
+.queue-summary{margin:10px 2px 0}
+.queue-edit{grid-column:1/-1}
 .queue-row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--hair)}
 .queue-row:last-child{border-bottom:0}
 .queue-row.err{background:color-mix(in srgb,var(--bad) 7%,transparent)}
@@ -313,6 +331,7 @@ h2{font-size:16px;font-weight:700;margin:26px 0 0;letter-spacing:-.01em}
 #chat .ch b{font-size:15px}
 #chat .ch .m{color:var(--ink2);font-size:12.5px}
 #chat .ch .ic{margin-left:auto;flex:none}
+#chat .chat-hint{font-size:13px}
 #chat .msgs{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 #chat .u{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-radius:14px 14px 4px 14px;padding:7px 12px;max-width:85%;white-space:pre-wrap}
 #chat .a{align-self:flex-start;background:var(--fill);border-radius:14px 14px 14px 4px;padding:8px 12px;max-width:92%;white-space:pre-wrap}

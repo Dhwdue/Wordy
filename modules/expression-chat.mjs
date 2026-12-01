@@ -24,7 +24,7 @@ export function createExpressionChat({ lookup, configured, respond, suggestions,
     panel.hidden = false;
     panel.innerHTML = `<div class="ch"><div><b>${esc(entry.phrase)}</b><div class="m">${esc(entry.meaning)}</div></div><button class="ic" id="chatx" title="Close (Esc)">✕</button></div>
       <div class="msgs">${messages.length ? messages.map(m => `<div class="${m.role === 'user' ? 'u' : 'a'}">${esc(m.text)}</div>`).join('')
-        : '<div class="muted" style="font-size:13px">Ask how to use this expression, or choose a question below.</div>'}${busy ? '<div class="a muted">…</div>' : ''}</div>
+        : '<div class="muted chat-hint">Ask how to use this expression, or choose a question below.</div>'}${busy ? '<div class="a muted">…</div>' : ''}</div>
       <div class="foot"><div class="sug">${suggestions().map(q => `<button data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
         <div class="in"><textarea class="field" rows="1" aria-label="Question about this expression" placeholder="Ask a question…" ${busy ? 'disabled' : ''}></textarea><button class="btn" id="chatsend" ${busy ? 'disabled' : ''}>Send</button></div></div>`;
     place(panel, home('chatPos'));

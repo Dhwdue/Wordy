@@ -1,31 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, posix } from 'node:path';
-import { parse } from 'acorn';
+import { posix } from 'node:path';
+import { files, parsed, dependencies } from '../scripts/architecture.mjs';
 
-const root = new URL('../', import.meta.url);
 const domain = new Set(['notebook', 'exchange', 'phrases', 'study', 'study-session', 'prompts',
   'portable-preferences', 'theme', 'provider-config', 'runtime-defaults']);
 const adapters = new Set(['notebook-store', 'browser-preferences', 'ai-connection']);
 const features = new Set(['entry-editor', 'ledger', 'expression-chat', 'settings-panel', 'study-screen']);
 const views = new Set(['connection-view', 'study-view']);
 const sharedUI = new Set(['ui', 'speech']);
-const files = ['app.js', ...readdirSync(new URL('modules/', root)).filter(n => n.endsWith('.mjs')).map(n => 'modules/' + n)];
 const fileName = file => posix.basename(file, '.mjs');
-
-function* nodes(value) {
-  if (!value || typeof value !== 'object') return;
-  if (value.type) yield value;
-  for (const child of Object.values(value)) {
-    if (Array.isArray(child)) { for (const part of child) yield* nodes(part); }
-    else yield* nodes(child);
-  }
-}
-
-const parsed = new Map(files.map(file => [file, [...nodes(parse(readFileSync(new URL(file, root), 'utf8'), {
-  ecmaVersion: 'latest', sourceType: 'module',
-}))]]));
 
 test('all native modules are reachable, acyclic, local and point inwards', () => {
   const roles = [...domain, ...adapters, ...features, ...views, ...sharedUI];
@@ -37,11 +21,7 @@ test('all native modules are reachable, acyclic, local and point inwards', () =>
     if (done.has(file)) return;
     assert(parsed.has(file), 'Missing packaged module ' + file);
     active.push(file);
-    for (const node of parsed.get(file)) {
-      if (!['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type) || !node.source) continue;
-      const ref = node.source.value;
-      assert(typeof ref === 'string' && ref.startsWith('.'), file + ' must import a local asset');
-      const target = posix.normalize(posix.join(dirname(file), ref));
+    for (const target of dependencies(file)) {
       const from = fileName(file), to = fileName(target);
       if (domain.has(from)) assert(domain.has(to), file + ' imports an adapter or UI');
       if (adapters.has(from)) assert(domain.has(to) || adapters.has(to), file + ' depends on UI');

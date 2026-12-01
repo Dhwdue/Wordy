@@ -5,7 +5,8 @@
     "test": "node test.cjs && node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.cjs",
     "build:lib": "node scripts/build-lib.cjs",
-    "check": "node scripts/build-lib.cjs --check && npm test"
+    "check": "node scripts/build-lib.cjs --check && node scripts/architecture.mjs --check && npm test",
+    "architecture:map": "node scripts/architecture.mjs"
   },
   "devDependencies": {
     "acorn": "8.15.0",

@@ -1,0 +1,66 @@
+const CATS = [
+  { key: 'formal', label: 'Formal' },
+  { key: 'spoken', label: 'Everyday' },
+  { key: 'slang', label: 'Slang' },
+  { key: 'work', label: 'Work' },
+  { key: 'specialized', label: 'Specialized' },
+];
+const label = k => (CATS.find(c => c.key === k) || {}).label || k;
+const today = (d = new Date()) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+
+const starters = [
+  { phrase: 'finicky', meaning: '挑剔的；难伺候的', category: 'spoken', use: 3,
+    example: 'My cat is finicky about which bowl I use.',
+    example2: 'The printer is finicky about thick paper.', note: 'Works for picky people and temperamental machines.' },
+  { phrase: 'wiggle room', meaning: '回旋余地；可以灵活调整的空间', category: 'work', use: 4,
+    example: 'Do we have any wiggle room on the deadline?',
+    example2: 'I left some wiggle room in the budget for repairs.', note: '' },
+];
+
+function readNotebook(data) {
+  if (!Array.isArray(data?.entries) || (data.version != null && data.version !== 1))
+    throw new Error('Choose a Wordy JSON backup.');
+  const ids = new Set();
+  return data.entries.map((e, index) => {
+    const invalid = () => { throw new Error(`Check entry ${index + 1} in your backup. Its phrase, ID or study details are invalid.`); };
+    if (!e || !Number.isSafeInteger(e.id) || e.id < 1 || ids.has(e.id) ||
+        typeof e.phrase !== 'string' || !e.phrase.trim()) invalid();
+    ids.add(e.id);
+    const entry = { ...e };
+    for (const field of ['meaning', 'ex1', 'ex2', 'note', 'topic', 'added']) {
+      entry[field] ??= '';
+      if (typeof entry[field] !== 'string') invalid();
+    }
+    entry.category ??= 'spoken';
+    entry.use ??= 3;
+    if (!CATS.some(c => c.key === entry.category) || !Number.isInteger(entry.use) || entry.use < 1 || entry.use > 5) invalid();
+    if (e.srs != null && (typeof e.srs !== 'object' || Array.isArray(e.srs))) invalid();
+    for (const field of ['star', 'flag']) if (entry[field] != null && typeof entry[field] !== 'boolean') invalid();
+    entry.srs = { interval: 0, hits: 0, misses: 0, due: null, ...e.srs };
+    if (['interval', 'hits', 'misses'].some(k => !Number.isSafeInteger(entry.srs[k]) || entry.srs[k] < 0) ||
+        (entry.srs.due !== null && (typeof entry.srs.due !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(entry.srs.due)))) invalid();
+    return entry;
+  });
+}
+
+function newEntry(j, entries, day = today()) {
+  return {
+    id: entries.reduce((m, e) => Math.max(m, e.id), 0) + 1, phrase: j.phrase, meaning: j.meaning, category: j.category,
+    topic: '', use: j.use, note: j.note,
+    ex1: j.user_sentence || j.example, ex2: j.user_sentence ? j.example : j.example2, added: day, flag: false,
+    srs: { interval: 0, due: null, misses: 0, hits: 0 },
+  };
+}
+// merging a duplicate keeps the existing entry and takes the new sentence as its second example
+function mergeSentence(existing, incoming) {
+  const s = String(incoming.user_sentence || '').trim();
+  if (!s) return false;
+  const seen = [existing.ex1, existing.ex2].map(x => String(x || '').trim().toLowerCase());
+  if (seen.includes(s.toLowerCase())) return false;
+  existing.ex2 = s;
+  return true;
+}
+const findDup = (phrase, entries) => entries.find(e => e.phrase.toLowerCase() === phrase.toLowerCase());
+
+export { CATS, starters, label, today, addDays, readNotebook, newEntry, mergeSentence, findDup };

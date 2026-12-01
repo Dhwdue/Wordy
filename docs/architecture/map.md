@@ -37,3 +37,5 @@ flowchart LR
 1. Retain whole-file storage and optimistic concurrency. Both the public backup file and the local notebook are human-readable JSON; replacing them with a database or separate writer changes established workflows.
 2. Prefer native browser modules and dependency-free runtime adapters. Split a module when a state transition, external protocol or reusable interaction has its own owner and callers. Keep page-specific DOM layout with its feature.
 3. Preserve the provider privacy boundary. A portable model choice is data; a provider key or Codex login is a machine/browser credential. Verification uses fake services and disposable browser profiles.
+
+4. Native ES modules are the authoring format. The existing standalone `/lib.js` script and synchronous CommonJS export are generated from the same functions with a pinned development-only esbuild. Generating one checked-in compatibility asset preserves direct library users and keeps a clean source checkout runnable with Python alone. A second hand-maintained implementation, browser globals between feature modules, or a production JavaScript toolchain would each cost more to maintain.

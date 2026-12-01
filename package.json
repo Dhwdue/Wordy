@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "test": "node test.cjs",
-    "test:browser": "node tests/browser.cjs"
+    "test:browser": "node tests/browser.cjs",
+    "build:lib": "node scripts/build-lib.cjs"
   },
   "devDependencies": {
     "esbuild": "0.27.0",

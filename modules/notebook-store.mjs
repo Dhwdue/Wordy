@@ -1,3 +1,5 @@
+import { notebookDocument } from './notebook.mjs';
+
 // Wordy's file is authoritative; sessionStorage only journals edits awaiting acknowledgement.
 export function createNotebookStore({ request, session, changed = () => {} }) {
   const dataKey = 'vocab.pendingSave', revisionKey = 'vocab.pendingRevision';
@@ -63,7 +65,7 @@ export function createNotebookStore({ request, session, changed = () => {} }) {
       return response.json();
     },
     save(entries, online) {
-      pending = JSON.stringify({ version: 1, entries });
+      pending = JSON.stringify(notebookDocument(entries));
       checkpoint();
       if (online) return flush();
       changed();
@@ -75,7 +77,7 @@ export function createNotebookStore({ request, session, changed = () => {} }) {
       replacing = true;
       changed();
       try {
-        const response = await write(JSON.stringify({ version: 1, entries }));
+        const response = await write(JSON.stringify(notebookDocument(entries)));
         if (response?.status === 412) throw new Error('This notebook changed in another tab. Reload it before importing.');
         if (!response?.ok) throw new Error('Wordy could not save the backup. Reopen the app and try again.');
         if (pending) {

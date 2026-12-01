@@ -1,3 +1,7 @@
+import { notebookVersion } from './runtime-defaults.mjs';
+
+export const notebookDocument = entries => ({ version: notebookVersion, entries });
+
 const CATS = [
   { key: 'formal', label: 'Formal' },
   { key: 'spoken', label: 'Everyday' },
@@ -19,7 +23,7 @@ const starters = [
 ];
 
 function readNotebook(data) {
-  if (!Array.isArray(data?.entries) || (data.version != null && data.version !== 1))
+  if (!Array.isArray(data?.entries) || (data.version != null && data.version !== notebookVersion))
     throw new Error('Choose a Wordy JSON backup.');
   const ids = new Set();
   return data.entries.map((e, index) => {

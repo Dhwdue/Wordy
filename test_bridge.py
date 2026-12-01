@@ -35,8 +35,9 @@ class HttpContractTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / 'vocab.json'
         root = Path(__file__).resolve().parent
-        self.codex = bridge.Codex(root, tmp.name, Path(tmp.name), {})
-        self.server = bridge.WordyServer(('127.0.0.1', 0), bridge.NotebookFile(self.path),
+        defaults = json.loads((root / 'runtime-defaults.json').read_text())
+        self.codex = bridge.Codex(defaults['codex'], tmp.name, Path(tmp.name), {})
+        self.server = bridge.WordyServer(('127.0.0.1', 0), bridge.NotebookFile(self.path, defaults['notebookVersion']),
                                          bridge.BrowserAssets(root), self.codex)
         self.addCleanup(self.server.server_close)
         thread = threading.Thread(target=self.server.serve_forever)

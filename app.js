@@ -5,7 +5,7 @@ import { $, esc, CHEV, placeThumbs, bindSegments } from './modules/ui.mjs';
 import { createSettingsPanel } from './modules/settings-panel.mjs';
 import { codex } from './modules/runtime-defaults.mjs';
 import { portablePreferences } from './modules/portable-preferences.mjs';
-import { starters, readNotebook, entryDraft, appendEntry } from './modules/notebook.mjs';
+import { starters, notebookDocument, readNotebook, entryDraft, appendEntry } from './modules/notebook.mjs';
 import { shuffle, reviewCount } from './modules/study.mjs';
 import { makePrompt } from './modules/prompts.mjs';
 import { toMarkdown, toCSV } from './modules/exchange.mjs';
@@ -239,7 +239,7 @@ $('#main').addEventListener('click', async ev => {
     if (b.dataset.x === 'md') download('vocab_list.md', toMarkdown(notebook.entries), 'text/markdown');
     if (b.dataset.x === 'csv') download('vocab.csv', '﻿' + toCSV(notebook.entries), 'text/csv');
     if (b.dataset.x === 'json') {
-      const backup = { version: 1, entries: notebook.entries, preferences: notebookPreferences(notebook) };
+      const backup = { ...notebookDocument(notebook.entries), preferences: notebookPreferences(notebook) };
       download('Wordy-backup.json', JSON.stringify(backup, null, 1), 'application/json');
     }
   }

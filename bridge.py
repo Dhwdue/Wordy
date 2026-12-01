@@ -110,11 +110,12 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     root = Path(__file__).resolve().parent
+    defaults = json.loads((root / 'runtime-defaults.json').read_text(encoding='utf-8'))
     config = LaunchConfig.load(root, Path.home(), os.environ, sys.platform, getattr(sys, 'frozen', False))
     with tempfile.TemporaryDirectory(prefix='wordy-') as work:
-        codex = Codex(root, work, Path.home(), os.environ)
+        codex = Codex(defaults['codex'], work, Path.home(), os.environ)
         try:
-            server = WordyServer(('127.0.0.1', config.port), NotebookFile(config.notebook), BrowserAssets(root), codex)
+            server = WordyServer(('127.0.0.1', config.port), NotebookFile(config.notebook, defaults['notebookVersion']), BrowserAssets(root), codex)
         except OSError:
             try:
                 with urllib.request.urlopen(config.url + '/status', timeout=2) as r:

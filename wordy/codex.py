@@ -1,6 +1,5 @@
 """Short-lived Codex CLI requests owned by one running notebook server."""
 from contextlib import suppress
-import json
 import os
 from pathlib import Path
 import shutil
@@ -16,8 +15,7 @@ def _kill_group(pid):
 
 
 class Codex:
-    def __init__(self, root: Path, work_dir: str, home: Path, environ):
-        settings = json.loads((root / 'runtime-defaults.json').read_text(encoding='utf-8'))['codex']
+    def __init__(self, settings, work_dir: str, home: Path, environ):
         self._default = settings['defaultModel']
         self._automatic = settings['automaticModel']
         self._effort = settings['reasoningEffort']

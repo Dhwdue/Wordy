@@ -53,6 +53,15 @@ var Vocab = (() => {
     today: () => today
   });
 
+  // modules/runtime-defaults.mjs
+  var notebookVersion = 1;
+  var codex = {
+    "defaultModel": "gpt-6.1-terra",
+    "defaultLabel": "6.1 Terra Med",
+    "automaticModel": "default",
+    "reasoningEffort": "medium"
+  };
+
   // modules/notebook.mjs
   var CATS = [
     { key: "formal", label: "Formal" },
@@ -89,7 +98,7 @@ var Vocab = (() => {
     }
   ];
   function readNotebook(data) {
-    if (!Array.isArray(data?.entries) || data.version != null && data.version !== 1)
+    if (!Array.isArray(data?.entries) || data.version != null && data.version !== notebookVersion)
       throw new Error("Choose a Wordy JSON backup.");
     const ids = /* @__PURE__ */ new Set();
     return data.entries.map((e, index) => {
@@ -765,14 +774,6 @@ Does it sound natural in writing?
       }
     };
   }
-
-  // modules/runtime-defaults.mjs
-  var codex = {
-    "defaultModel": "gpt-6.1-terra",
-    "defaultLabel": "6.1 Terra Med",
-    "automaticModel": "default",
-    "reasoningEffort": "medium"
-  };
 
   // scripts/library-entry.mjs
   var providers = createProviderConfig(codex);

@@ -80,6 +80,9 @@ test('the domain stays independent of DOM, browser storage and network; I/O has 
         assert(storage.has(owner), file + ' bypasses the persistence owner');
       }
       if (node.type !== 'Literal' || typeof node.value !== 'string') continue;
+      if (/^https?:\/\/(api\.openai\.com|api\.anthropic\.com)\//.test(node.value)) {
+        assert.equal(owner, 'ai-connection', file + ' hardcodes an inference endpoint');
+      }
       if (http.has(node.value)) assert.equal(owner, http.get(node.value), 'HTTP owner for ' + node.value);
       if (node.value.startsWith('vocab.pending')) assert.equal(owner, 'notebook-store', file);
       else if (/^vocab\.(started|aiSetupPending|settings|review)$/.test(node.value)) assert.equal(owner, 'browser-preferences', file);

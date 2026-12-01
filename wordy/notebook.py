@@ -5,16 +5,16 @@ from pathlib import Path
 import threading
 
 
-_EMPTY = b'{"version":1,"entries":[],"newNotebook":true}'
-
-
 def _revision(data):
     return '"' + hashlib.sha256(data).hexdigest() + '"'
 
 
 class NotebookFile:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, version: int):
         self.path = path
+        self._version = version
+        self._empty = json.dumps({'version': version, 'entries': [], 'newNotebook': True},
+                                 separators=(',', ':')).encode()
         self._lock = threading.Lock()
 
     def read(self):
@@ -22,12 +22,12 @@ class NotebookFile:
         try:
             data = self.path.read_bytes()
         except FileNotFoundError:
-            data = _EMPTY
+            data = self._empty
         return data, _revision(data)
 
     def save(self, notebook, expected_revision=None):
         """Replace the file atomically and return its ETag, or None for a stale revision."""
-        if notebook.get('version') != 1 or not isinstance(notebook.get('entries'), list):
+        if notebook.get('version') != self._version or not isinstance(notebook.get('entries'), list):
             raise ValueError('Invalid notebook.')
         data = json.dumps(notebook, ensure_ascii=False, indent=1).encode()
         with self._lock:

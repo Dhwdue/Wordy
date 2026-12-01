@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -15,8 +16,8 @@ class CodexTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.work = Path(tmp.name)
-        self.root = Path(__file__).resolve().parent
-        self.cli = Codex(self.root, str(self.work), self.work, {'OPENAI_API_KEY': 'private',
+        config = json.loads(Path(__file__).with_name('runtime-defaults.json').read_text())['codex']
+        self.cli = Codex(config, str(self.work), self.work, {'OPENAI_API_KEY': 'private',
                                                                'CODEX_HOME': 'private'})
         self.addCleanup(self.cli.stop)
 

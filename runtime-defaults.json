@@ -1,4 +1,5 @@
 {
+  "notebookVersion": 1,
   "codex": {
     "defaultModel": "gpt-6.1-terra",
     "defaultLabel": "6.1 Terra Med",

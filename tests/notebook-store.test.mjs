@@ -122,9 +122,15 @@ test('an edit made while importing stays recoverable against its original revisi
   await store.load();
   const imported = store.replace([entry('imported')]);
   await store.save([entry('edit to prior notebook')], true);
-  release(); await imported;
+  release(); await assert.rejects(imported, /Recover your edits/);
   assert.equal(store.status, 'conflict');
   assert.deepEqual(f.disk(), document('imported'));
   assert.deepEqual(JSON.parse(store.pendingBackup), document('edit to prior notebook'));
+  await store.save([entry('another pre-import edit')], true);
   assert.equal(f.journal.get('vocab.pendingRevision'), '1');
+  const reloaded = f.open();
+  assert.deepEqual(await reloaded.load(), document('another pre-import edit'));
+  await reloaded.flush();
+  assert.equal(reloaded.status, 'conflict');
+  assert.deepEqual(f.disk(), document('imported'));
 });

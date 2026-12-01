@@ -71,14 +71,20 @@ export function createNotebookStore({ request, session, changed = () => {} }) {
     flush,
     async replace(entries) {
       if (pending || saving || replacing) throw new Error('Wait for the current changes to finish saving before importing.');
+      const priorRevision = revision;
       replacing = true;
       changed();
       try {
         const response = await write(JSON.stringify({ version: 1, entries }));
         if (response?.status === 412) throw new Error('This notebook changed in another tab. Reload it before importing.');
         if (!response?.ok) throw new Error('Wordy could not save the backup. Reopen the app and try again.');
-        // An edit to the old notebook during an import is recoverable against its original revision.
-        if (pending) conflict = true;
+        if (pending) {
+          // The tab still displays the pre-import notebook. Keep its edits on that original revision,
+          // including later edits and reloads, until the user downloads them and reloads the file.
+          revision = priorRevision;
+          conflict = true;
+          throw new Error('The backup was saved, but this tab also changed. Recover your edits and reload the saved notebook.');
+        }
       } finally {
         replacing = false;
         changed();

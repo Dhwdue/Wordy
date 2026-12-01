@@ -21,3 +21,5 @@ Each applied batch gets a commit, independent review, and verification below. Un
 ## Batch log
 
 - Baseline inventory and isolated worktrees established. No behavior changes in this record.
+- The integrated browser journey passed on the baseline with an isolated home, real loopback service and Chrome. It covers first launch, skip setup, manual edits, stale-tab recovery, Learn, Quiz retry/grading, saved prompts, backup import/export and reload. The Python and browser tests require local loopback permission.
+- The server and Mac packager now consume one public asset catalogue. Independent review confirmed the HTTP/packaging allowlist, shared help-page treatment and module MIME types.

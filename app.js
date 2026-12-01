@@ -1,3 +1,5 @@
+import { createNotebookStore } from './modules/notebook-store.mjs';
+
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dots = n => '<span class="dots">' + '●'.repeat(n) + '<s>' + '●'.repeat(5 - n) + '</s></span>';
@@ -130,21 +132,10 @@ document.addEventListener('pointercancel', () => { if (drag) { drag.seg.classLis
 addEventListener('resize', () => placeThumbs());
 
 // ---------- storage ----------
-const PENDING_SAVE = 'vocab.pendingSave';
-let pendingSave = null;
-let saving = false;
-let baseRevision = null;
-let saveProblem = '';
+const notebookStore = createNotebookStore({ request: window.fetch.bind(window), session: sessionStorage, changed: renderConn });
 
 async function load() {
-  pendingSave = sessionStorage.getItem(PENDING_SAVE);
-  baseRevision = sessionStorage.getItem('vocab.pendingRevision');
-  const data = pendingSave || await fetch(BRIDGE + '/vocab.json', { cache: 'no-store' }).then(r => {
-    if (!r.ok) throw new Error('Vocabulary file could not be loaded');
-    baseRevision = r.headers.get('ETag');
-    return r.text();
-  });
-  const notebook = JSON.parse(data);
+  const notebook = await notebookStore.load();
   S.entries = Vocab.readNotebook(notebook);
   if (!S.entries.length && (notebook.newNotebook === true || !localStorage.getItem('vocab.started'))) S.view = 'welcome';
   else if (localStorage.getItem('vocab.aiSetupPending')) S.view = 'connect';
@@ -154,42 +145,13 @@ async function load() {
   applyTheme();
 }
 
-async function save() {
+function save() {
   S.review.dirty = true;
-  const data = JSON.stringify({ version: 1, entries: S.entries });
-  pendingSave = data;
-  try {
-    if (baseRevision) sessionStorage.setItem('vocab.pendingRevision', baseRevision);
-    sessionStorage.setItem(PENDING_SAVE, data);
-  }
-  catch (_) { /* Keep the pending save in memory if this tab's storage is full. */ }
-  renderConn();
-  await flushVocabulary();
-}
-
-async function flushVocabulary() {
-  if (!S.bridged || !pendingSave || saving || saveProblem) return;
-  saving = true;
-  renderConn();
-  while (pendingSave) {
-    const sent = pendingSave;
-    const response = await fetch(BRIDGE + '/save', { method: 'POST', headers: baseRevision ? { 'If-Match': baseRevision } : {}, body: sent }).catch(() => null);
-    if (response?.status === 412) saveProblem = 'Another tab saved changes.';
-    if (!response?.ok) break;
-    baseRevision = response.headers.get('ETag');
-    if (baseRevision) sessionStorage.setItem('vocab.pendingRevision', baseRevision);
-    if (pendingSave === sent) {
-      sessionStorage.removeItem(PENDING_SAVE);
-      sessionStorage.removeItem('vocab.pendingRevision');
-      pendingSave = null;
-    }
-  }
-  saving = false;
-  renderConn();
+  return notebookStore.save(S.entries, S.bridged);
 }
 
 addEventListener('beforeunload', ev => {
-  if (pendingSave) { ev.preventDefault(); ev.returnValue = ''; }
+  if (notebookStore.status !== 'saved') { ev.preventDefault(); ev.returnValue = ''; }
 });
 
 // ---------- AI ----------
@@ -547,10 +509,11 @@ function connHTML() {
   return `<span class="dot ${S.ready ? 'on' : 'off'}"></span>${S.ready ? 'connected' : aiConfigured() ? 'untested' : 'Set up AI'}<span class="mdl">${esc(who)}</span>`;
 }
 function renderConn() {
-  $('#savebar').hidden = !pendingSave && !saveProblem;
+  const saveState = notebookStore.status;
+  $('#savebar').hidden = saveState === 'saved';
   $('#quit').hidden = !S.bridged;
-  $('#resolve-save').hidden = !saveProblem;
-  const message = saveProblem || (saving ? 'Saving changes…' : pendingSave ? 'Changes pending. Wordy will retry.' : '');
+  $('#resolve-save').hidden = saveState !== 'conflict';
+  const message = { saved: '', saving: 'Saving changes…', pending: 'Changes pending. Wordy will retry.', conflict: 'Another tab saved changes.' }[saveState];
   const saveStatus = $('#save-status');
   if (saveStatus.textContent !== message) saveStatus.textContent = message;
   const el = $('#conn'); if (el) { el.innerHTML = connHTML(); el.title = S.aiError || ''; }
@@ -581,7 +544,7 @@ async function checkBridge() {
     }
   }
   renderConn();
-  void flushVocabulary();
+  if (S.bridged) void notebookStore.flush();
 }
 const FULL = () => S.view === 'quiz' || S.view === 'learn';   // the two views that take over the window
 const expandBtn = () => S.side || FULL() ? '' : `<button class="ic" id="expand" title="Show sidebar" style="flex:none">${CHEV('r')}</button>`;
@@ -980,10 +943,9 @@ function markSelection() {
 function rerender() { const r = $('#rows'); if (r) { r.innerHTML = rowsHTML(); $('#count').textContent = visible().length + ' shown'; placeThumbs(); } }
 
 $('#resolve-save').addEventListener('click', () => {
-  download('wordy-unsaved.json', pendingSave, 'application/json');
+  download('wordy-unsaved.json', notebookStore.pendingBackup, 'application/json');
   if (!confirm('Keep the downloaded copy of your edits. Reload the last saved notebook?')) return;
-  sessionStorage.removeItem(PENDING_SAVE); sessionStorage.removeItem('vocab.pendingRevision');
-  pendingSave = null; location.reload();
+  notebookStore.discardPending(); location.reload();
 });
 
 
@@ -991,7 +953,7 @@ $('#side').addEventListener('click', async ev => {
   if (ev.target.closest('#conn')) { S.view = 'settings'; return render(); }
   const b = ev.target.closest('button'); if (!b) return;
   if (b.id === 'quit') {
-    if (pendingSave) { alert('Wait for your vocabulary changes to finish saving before quitting.'); return; }
+    if (notebookStore.status !== 'saved') { alert('Wait for your vocabulary changes to finish saving before quitting.'); return; }
     if (!confirm('Quit Wordy and stop its background sessions? Unsaved changes will be lost.')) return;
     b.disabled = true;
     const response = await fetch(BRIDGE + '/quit', { method: 'POST' }).catch(() => null);
@@ -1159,7 +1121,7 @@ $('#main').addEventListener('change', async ev => {
   if (t.id === 'sort') { S.sortKey = t.value; S.sortDir = t.value === 'phrase' ? 'asc' : 'desc'; rerender(); }
   if (t.id === 'bulkcsv' && t.files[0]) t.files[0].text().then(importCSV);
   if (t.id === 'loadjson' && t.files[0]) {
-    if (pendingSave || S.bulk || S.busy) { t.value = ''; return alert('Wait for the current changes to finish saving before importing.'); }
+    if (notebookStore.status !== 'saved' || S.bulk || S.busy) { t.value = ''; return alert('Wait for the current changes to finish saving before importing.'); }
     let entries, prefs;
     try {
       const data = JSON.parse(await t.files[0].text());
@@ -1169,15 +1131,8 @@ $('#main').addEventListener('change', async ev => {
     if (S.entries.length && !confirm(`Replace your ${S.entries.length} entries with the ${entries.length} in this backup${prefs ? ' and restore its preferences' : ''}?`)) { t.value = ''; return; }
     const firstImport = S.view === 'welcome';
     // Only apply preferences after the file is on disk. A stale tab must not overwrite a newer notebook.
-    const response = await fetch(BRIDGE + '/save', {
-      method: 'POST', headers: baseRevision ? { 'If-Match': baseRevision } : {},
-      body: JSON.stringify({ version: 1, entries }),
-    }).catch(() => null);
-    if (!response?.ok) {
-      t.value = '';
-      return alert(response?.status === 412 ? 'This notebook changed in another tab. Reload it before importing.' : 'Wordy could not save the backup. Reopen the app and try again.');
-    }
-    baseRevision = response.headers.get('ETag');
+    try { await notebookStore.replace(entries); }
+    catch (err) { t.value = ''; return alert(err.message); }
     S.entries = entries; S.review = { ids: [], history: prefs?.reviewHistory || [], i: 0, dirty: true };
     localStorage.setItem('vocab.review', JSON.stringify(S.review.history));
     if (prefs) {
@@ -1256,7 +1211,7 @@ load().then(() => {
   checkBridge().then(() => {
     if (S.settings.provider === 'bridge' && S.settings.autoConnect && S.codexAvailable && S.ready == null && !['welcome', 'connect'].includes(S.view)) void recheck();
   });
-  setInterval(() => { if (!document.hidden || pendingSave) void checkBridge(); }, 15000);
+  setInterval(() => { if (!document.hidden || notebookStore.pendingBackup) void checkBridge(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkBridge(); });
 }, () => {
   $('#main').innerHTML = '<p class="err" role="alert">Open Wordy from Applications to load your notebook.</p>';

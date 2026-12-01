@@ -1,3 +1,4 @@
+import { createBrowserPreferences } from './modules/browser-preferences.mjs';
 import { createNotebookStore } from './modules/notebook-store.mjs';
 import { createProviderConfig } from './modules/provider-config.mjs';
 import { createAIConnection } from './modules/ai-connection.mjs';
@@ -17,23 +18,18 @@ const HLS = { yellow: ['#fff3a3', '#3d3400', '#8a7a1e', '#fff8d6'], orange: ['#f
 const BRIDGE = location.origin;
 const { codex } = await fetch('./runtime-defaults.json').then(response => response.json());
 const providerConfig = createProviderConfig(codex);
+const preferences = createBrowserPreferences(localStorage, {
+  providers: providerConfig, reviewCount: Vocab.reviewCount, portablePreferences: Vocab.notebookPreferences,
+});
 const S = {
-  entries: [], view: 'ledger', sel: null, scope: { kind: 'all' }, quizCfg: Object.assign({ n: 10, cats: [], flag: false, due: false, star: false, src: 'examples' }, JSON.parse(localStorage.getItem('vocab.quiz') || '{}')), q: '', sortKey: 'new', sortDir: 'desc', showEx: true, side: true,
-  draft: '', editing: null, pending: null, busy: false, err: '', quiz: null, bridged: false, review: { ids: [], i: 0, dirty: true, history: [] },
-  learn: null, learnCfg: Object.assign({ n: 10, cats: [], flag: false, due: false, star: false }, JSON.parse(localStorage.getItem('vocab.learn') || '{}')),
-  chatPos: JSON.parse(localStorage.getItem('vocab.chatPos') || 'null'),
-  fabPos: JSON.parse(localStorage.getItem('vocab.fabPos') || 'null'),
-  settings: Object.assign({ ...providerConfig.defaults(), prompts: {}, reviewCount: Vocab.MAX_REVIEW_COUNT, accent: 'green', hl: 'yellow' }, JSON.parse(localStorage.getItem('vocab.settings') || '{}')),
+  ...preferences.read({ wide: innerWidth > 700, legacyPort: location.port === '8766' }),
+  entries: [], view: 'ledger', sel: null, scope: { kind: 'all' }, q: '', sortKey: 'new', sortDir: 'desc',
+  draft: '', editing: null, pending: null, busy: false, err: '', quiz: null, learn: null,
+  bridged: false, review: { ids: [], i: 0, dirty: true },
 };
-S.settings.reviewCount = Vocab.reviewCount(S.settings.reviewCount);
-try {
-  const history = JSON.parse(localStorage.getItem('vocab.review'));
-  if (Array.isArray(history)) S.review.history = history;
-} catch { /* A damaged draw history can start a new shuffle. */ }
 const promptDrafts = {};
 let promptName = 'entry', promptOpen = false, toastTimer;
-const saveSettings = () => localStorage.setItem('vocab.settings', JSON.stringify(S.settings));
-if (providerConfig.migrate(S.settings, location.port === '8766')) saveSettings();
+const saveSettings = () => preferences.persist('settings', S.settings);
 const ai = createAIConnection(providerConfig, S.settings, {
   fetch, saveSettings,
   onStatus: () => paintConnection(S.settings, providerConfig, ai.status),
@@ -74,9 +70,9 @@ function placeThumbs(root = document) {
 function selectSeg(seg, b) {
   seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); placeThumbs(seg);
   const kind = seg.dataset.seg, v = b.dataset.v;
-  if (kind === 'qn') { S.quizCfg.n = +v; saveQuizCfg(); }
-  if (kind === 'ln') { S.learnCfg.n = +v; saveLearnCfg(); }
-  if (kind === 'qsrc') { S.quizCfg.src = v; saveQuizCfg(); }
+  if (kind === 'qn') { S.quizCfg.n = +v; preferences.persist('quizCfg', S.quizCfg); }
+  if (kind === 'ln') { S.learnCfg.n = +v; preferences.persist('learnCfg', S.learnCfg); }
+  if (kind === 'qsrc') { S.quizCfg.src = v; preferences.persist('quizCfg', S.quizCfg); }
   if (kind === 'bmodel') { ai.configure('bridgeModel', v); render(); }
   if (kind === 'vendor' || kind === 'method') {
     let provider = v;
@@ -123,11 +119,7 @@ const notebookStore = createNotebookStore({ request: window.fetch.bind(window), 
 async function load() {
   const notebook = await notebookStore.load();
   S.entries = Vocab.readNotebook(notebook);
-  if (!S.entries.length && (notebook.newNotebook === true || !localStorage.getItem('vocab.started'))) S.view = 'welcome';
-  else if (localStorage.getItem('vocab.aiSetupPending')) S.view = 'connect';
-  S.showEx = localStorage.getItem('vocab.showEx') !== '0';
-  const sidebar = localStorage.getItem('vocab.side');
-  S.side = sidebar === null ? innerWidth > 700 : sidebar === '1';
+  S.view = preferences.firstView(notebook);
   applyTheme();
 }
 
@@ -319,7 +311,7 @@ document.addEventListener('pointerdown', ev => {
   if (!fab && !head) return;
   if (head && ev.target.closest('button')) return;
   const el = fab || $('#chat'), pos = fab ? fabHome() : chatHome();
-  fdrag = { el, pos, key: fab ? 'vocab.fabPos' : 'vocab.chatPos', x0: ev.clientX, y0: ev.clientY, ox: pos.x, oy: pos.y, moved: false };
+  fdrag = { el, pos, key: fab ? 'fabPos' : 'chatPos', x0: ev.clientX, y0: ev.clientY, ox: pos.x, oy: pos.y, moved: false };
   if (!fab) el.classList.add('drag');
 });
 document.addEventListener('pointermove', ev => {
@@ -332,7 +324,7 @@ document.addEventListener('pointermove', ev => {
 });
 document.addEventListener('pointerup', () => {
   if (!fdrag) return; const d = fdrag; fdrag = null; d.el.classList.remove('drag');
-  if (d.moved) localStorage.setItem(d.key, JSON.stringify(d.pos));
+  if (d.moved) preferences.persist(d.key, d.pos);
   else if (d.el.id === 'fab') { const e = contextEntry(); if (e) openChat(e.id); }
 });
 $('#main').addEventListener('contextmenu', ev => {
@@ -408,12 +400,11 @@ function rowsHTML() {
 function syncReview(fresh = false) {
   const r = S.review;
   if (!fresh && !r.dirty) return;
-  const batch = Vocab.drawReview(S.entries, r.history, fresh ? [] : r.ids, S.settings.reviewCount);
+  const batch = Vocab.drawReview(S.entries, S.reviewHistory, fresh ? [] : r.ids, S.settings.reviewCount);
   r.ids = batch.ids;
-  r.history = batch.history;
+  S.reviewHistory = batch.history;
   r.dirty = false;
-  try { localStorage.setItem('vocab.review', JSON.stringify(r.history)); }
-  catch { /* The current shuffle still works when storage is full. */ }
+  preferences.persist('reviewHistory', batch.history);
   if (fresh || r.i >= r.ids.length) r.i = 0;
 }
 function reviewHTML() {
@@ -518,8 +509,6 @@ function sideHTML() {
 
 // ---------- quiz ----------
 const QCOUNTS = [['5', '5'], ['10', '10'], ['20', '20'], ['0', 'All']];
-const saveQuizCfg = () => localStorage.setItem('vocab.quiz', JSON.stringify(S.quizCfg));
-const saveLearnCfg = () => localStorage.setItem('vocab.learn', JSON.stringify(S.learnCfg));
 function cfgLabel(c = S.quizCfg) {
   const p = c.cats.map(k => Vocab.label(k));
   if (c.flag) p.push('Need work');
@@ -554,7 +543,7 @@ async function startQuiz(explicit) {
   const c = S.quizCfg;
   const picked = explicit || Vocab.pickSession(S.entries, { ...c, n: +c.n || S.entries.length });
   if (!picked.length) return;
-  if (!explicit) saveQuizCfg();
+  if (!explicit) preferences.persist('quizCfg', S.quizCfg);
   let ai = null;
   if (c.src === 'ai' && ai.status.configured) {
     S.busy = true; render();
@@ -618,7 +607,7 @@ async function startLearn() {
   const c = S.learnCfg;
   const words = Vocab.pickSession(S.entries, { ...c, n: +c.n || S.entries.length });
   if (!words.length) return;
-  saveLearnCfg();
+  preferences.persist('learnCfg', S.learnCfg);
   S.busy = true; S.view = 'lsetup'; render();
   let story = null;
   try { if (ai.status.configured) story = Vocab.parseStory(await askAI('story', words), words); }
@@ -869,7 +858,7 @@ $('#side').addEventListener('click', async ev => {
   if (b.id === 'quizbtn') { S.view = 'setup'; S.editing = null; return render(); }
   if (b.id === 'learnbtn') { S.view = 'lsetup'; S.editing = null; return render(); }
   if (b.id === 'gear') { S.view = S.view === 'settings' ? 'ledger' : 'settings'; return render(); }
-  if (b.id === 'collapse') { S.side = false; localStorage.setItem('vocab.side', '0'); return render(); }
+  if (b.id === 'collapse') { S.side = false; preferences.persist('side', false); return render(); }
   S.scope = b.dataset.k === 'cat' ? { kind: 'cat', cat: b.dataset.c } : { kind: b.dataset.k }; S.view = 'ledger'; S.editing = null; render();
 });
 $('#main').addEventListener('click', async ev => {
@@ -880,14 +869,14 @@ $('#main').addEventListener('click', async ev => {
     if (b.id === 'start-samples') {
       for (const word of Vocab.starters) S.entries.push(Vocab.newEntry(word, S.entries));
     }
-    S.view = 'connect'; localStorage.setItem('vocab.started', '1'); localStorage.setItem('vocab.aiSetupPending', '1'); render();
+    S.view = 'connect'; preferences.markStarted(true); render();
     return save();
   }
   if (b?.id === 'finish-setup') {
-    localStorage.removeItem('vocab.aiSetupPending'); S.view = 'ledger'; return render();
+    preferences.finishSetup(); S.view = 'ledger'; return render();
   }
   if (b?.id === 'reconnect') return recheck(true);
-  if (b?.id === 'expand') { S.side = true; localStorage.setItem('vocab.side', '1'); return render(); }
+  if (b?.id === 'expand') { S.side = true; preferences.persist('side', true); return render(); }
   const seg = t.closest('.seg');
   if (seg) { if (Date.now() - (seg._skip || 0) < 400) return; if (b?.dataset.v) selectSeg(seg, b); return; }
   const form = t.closest('.form');
@@ -919,7 +908,7 @@ $('#main').addEventListener('click', async ev => {
     if (f === 'all') { c.cats = []; c.flag = false; c.due = false; c.star = false; }
     else if (f === 'cat') c.cats = c.cats.includes(b.dataset.c) ? c.cats.filter(x => x !== b.dataset.c) : [...c.cats, b.dataset.c];
     else c[f] = !c[f];
-    (learn ? saveLearnCfg : saveQuizCfg)(); return render();
+    preferences.persist(learn ? 'learnCfg' : 'quizCfg', c); return render();
   }
   if (b?.id === 'addbtn' || b?.id === 'add-manual') return add(b.id === 'add-manual');
   if (b?.id === 'bulkgo') return bulkAdd($('#bulk').value.split('\n'));
@@ -971,7 +960,7 @@ $('#main').addEventListener('click', async ev => {
       const text = field.value.trim() ? field.value : template;
       const prompts = { ...S.settings.prompts };
       if (text === template) delete prompts[promptName]; else prompts[promptName] = text;
-      try { localStorage.setItem('vocab.settings', JSON.stringify({ ...S.settings, prompts })); }
+      try { preferences.persist('settings', { ...S.settings, prompts }); }
       catch { return notify('Couldn’t save this prompt. Your edits are still here.'); }
       S.settings.prompts = prompts; delete promptDrafts[promptName];
       field.value = text; $('#prompt-state').textContent = ''; notify('Prompt saved'); return;
@@ -979,8 +968,8 @@ $('#main').addEventListener('click', async ev => {
     if (b.dataset.x === 'md') download('vocab_list.md', Vocab.toMarkdown(S.entries), 'text/markdown');
     if (b.dataset.x === 'csv') download('vocab.csv', '﻿' + Vocab.toCSV(S.entries), 'text/csv');
     if (b.dataset.x === 'json') {
-      const preferences = Vocab.notebookPreferences({ ...S, reviewHistory: S.review.history });
-      download('Wordy-backup.json', JSON.stringify({ version: 1, entries: S.entries, preferences }, null, 1), 'application/json');
+      const backup = { version: 1, entries: S.entries, preferences: Vocab.notebookPreferences(S) };
+      download('Wordy-backup.json', JSON.stringify(backup, null, 1), 'application/json');
     }
   }
 });
@@ -1018,7 +1007,7 @@ $('#main').addEventListener('change', async ev => {
     }
     t.value = S.settings.reviewCount;
   }
-  if (t.id === 'showex') { S.showEx = t.checked; localStorage.setItem('vocab.showEx', t.checked ? '1' : '0'); rerender(); }
+  if (t.id === 'showex') { S.showEx = t.checked; preferences.persist('showEx', t.checked); rerender(); }
   if (t.id === 'sort') { S.sortKey = t.value; S.sortDir = t.value === 'phrase' ? 'asc' : 'desc'; rerender(); }
   if (t.id === 'bulkcsv' && t.files[0]) t.files[0].text().then(importCSV);
   if (t.id === 'loadjson' && t.files[0]) {
@@ -1034,27 +1023,15 @@ $('#main').addEventListener('change', async ev => {
     // Only apply preferences after the file is on disk. A stale tab must not overwrite a newer notebook.
     try { await notebookStore.replace(entries); }
     catch (err) { t.value = ''; return alert(err.message); }
-    S.entries = entries; S.review = { ids: [], history: prefs?.reviewHistory || [], i: 0, dirty: true };
-    localStorage.setItem('vocab.review', JSON.stringify(S.review.history));
-    if (prefs) {
-      if (prefs.settings) {
-        const restored = prefs.settings;
-        for (const key of ['accent', 'hl', 'reviewCount', 'prompts']) if (key in restored) S.settings[key] = restored[key];
-        providerConfig.restore(S.settings, restored);
-        ai.reset(); saveSettings();
-        for (const name of Object.keys(promptDrafts)) delete promptDrafts[name];
-      }
-      if (prefs.quizCfg) { Object.assign(S.quizCfg, prefs.quizCfg); saveQuizCfg(); }
-      if (prefs.learnCfg) { Object.assign(S.learnCfg, prefs.learnCfg); saveLearnCfg(); }
-      for (const key of ['showEx', 'side', 'chatPos', 'fabPos']) if (Object.hasOwn(prefs, key)) {
-        S[key] = prefs[key];
-        localStorage.setItem('vocab.' + key, typeof prefs[key] === 'boolean' ? (prefs[key] ? '1' : '0') : JSON.stringify(prefs[key]));
-      }
+    S.entries = entries; S.review = { ids: [], i: 0, dirty: true };
+    preferences.restore(S, prefs);
+    if (prefs?.settings) {
+      ai.reset();
+      for (const name of Object.keys(promptDrafts)) delete promptDrafts[name];
       applyTheme();
     }
-    localStorage.setItem('vocab.started', '1');
+    preferences.markStarted(firstImport);
     S.pending = null; S.editing = null; S.sel = null; S.q = ''; S.scope = { kind: 'all' }; S.bulkQ = []; closeChat();
-    if (firstImport) localStorage.setItem('vocab.aiSetupPending', '1');
     S.view = firstImport ? 'connect' : 'ledger'; render();
   }
 });

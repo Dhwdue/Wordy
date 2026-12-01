@@ -1,0 +1,43 @@
+name: Wordy checks
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+      - run: npm ci
+      - run: npm run check
+      - run: python -m unittest
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+
+  mac-package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r scripts/requirements-build.txt
+      - run: python scripts/package.py
+      - run: python scripts/check_package.py dist/Wordy-macOS-*.zip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chromium
+      - name: Exercise the bundled server in Chromium
+        run: |
+          ditto -x -k dist/Wordy-macOS-*.zip "$RUNNER_TEMP/wordy-browser"
+          WORDY_TEST_EXECUTABLE="$RUNNER_TEMP/wordy-browser/Wordy.app/Contents/MacOS/wordy-server" npm run test:browser

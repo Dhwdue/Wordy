@@ -4,9 +4,11 @@
   "scripts": {
     "test": "node test.cjs && node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.cjs",
-    "build:lib": "node scripts/build-lib.cjs"
+    "build:lib": "node scripts/build-lib.cjs",
+    "check": "node scripts/build-lib.cjs --check && npm test"
   },
   "devDependencies": {
+    "acorn": "8.15.0",
     "esbuild": "0.27.0",
     "playwright": "1.56.1"
   }

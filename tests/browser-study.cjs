@@ -1,0 +1,110 @@
+// Runs in tests/browser.cjs's disposable notebook. All provider replies below are synthetic.
+const assert = require('node:assert/strict');
+
+module.exports = async function checkAIStudy(page) {
+  await page.locator('#gear').click();
+  await page.locator('[data-seg="vendor"] [data-v="openai"]').click();
+  await page.locator('[data-seg="method"] [data-v="openai"]').click();
+  await page.locator('#s-key').fill('study-test-key');
+  await page.locator('#gear').click();
+  await page.locator('#quizbtn').click();
+  await page.locator('[data-f="all"]').click();
+  await page.locator('[data-seg="qsrc"] [data-v="ai"]').click();
+  await page.keyboard.press('Escape');
+
+  const endpoint = 'https://api.openai.com/v1/chat/completions';
+  let storyMode = 'ok', stories = 0, translations = 0, quizzes = 0, quizError = false;
+  let releaseTranslation, releaseStory;
+  const firstTranslation = new Promise(resolve => { releaseTranslation = resolve; });
+  const heldStory = new Promise(resolve => { releaseStory = resolve; });
+  let storyWords, quizWords;
+  const failures = [];
+  page.on('dialog', remember);
+  function remember(dialog) { failures.push(dialog.message()); } // The harness accepts dialogs.
+  await page.route(endpoint, async route => {
+    const prompt = route.request().postDataJSON().messages[0].content;
+    let text;
+    if (prompt.startsWith('Write a short story')) {
+      stories++;
+      storyWords = [...prompt.matchAll(/^- (.*?) \(/gm)].map(match => match[1]);
+      if (storyMode === 'hold') await heldStory;
+      text = storyMode === 'invalid' ? 'no story' : JSON.stringify([
+        `I chose [[${storyWords[0]}]] for the first passage.`,
+        `We found [[${storyWords[1]}]] in the second passage.`,
+      ]);
+    } else if (prompt.startsWith('Translate this English passage')) {
+      const n = ++translations;
+      if (n === 1) await firstTranslation;
+      text = 'Translation ' + n;
+    } else if (prompt.startsWith('Write one new fill-in-the-blank')) {
+      quizzes++;
+      quizWords = [...prompt.matchAll(/^- (.*?) \(/gm)].map(match => match[1]);
+      text = quizError ? 'no quiz' : JSON.stringify(quizWords.map((phrase, i) => ({
+        phrase, sentence: `Question ${i + 1}: use ______ here.`,
+      })));
+    } else {
+      throw new Error('Unexpected synthetic study request');
+    }
+    await route.fulfill({ json: { choices: [{ message: { content: text } }] } });
+  });
+
+  try {
+    const learn = async () => {
+      await page.locator('#learnbtn').click();
+      await page.locator('[data-f="all"]').click();
+      await page.locator('#lstart').click();
+    };
+    await learn();
+    await page.locator('.prose .tw').click();
+    assert.equal(await page.locator('.peek b').textContent(), storyWords[0]);
+    const translating = page.waitForRequest(endpoint);
+    await page.locator('#ltrans').click(); await translating;
+    await page.locator('#lnext').click();
+    assert.equal(await page.locator('.peek').count(), 0);
+    await page.locator('#ltrans').click();
+    await page.getByText('Translation 2', { exact: true }).waitFor();
+    const finished = page.waitForResponse(endpoint);
+    releaseTranslation(); await finished;
+    await page.waitForFunction(() => !document.querySelector('#conn').textContent.includes('Working'));
+    assert.equal(await page.locator('.ltrans').innerText(), 'Translation 2');
+    await page.locator('#ltrans').click(); assert.equal(await page.locator('.ltrans').count(), 0);
+    await page.locator('#ltrans').click(); assert.equal(await page.locator('.ltrans').innerText(), 'Translation 2');
+    assert.equal(translations, 2);
+    await page.locator('#lnext').click();
+    await page.locator('#lshow').click(); assert.equal(await page.locator('.lback').getAttribute('aria-hidden'), 'false');
+    for (let i = 0; i < storyWords.length; i++) await page.locator('#lnextc').click();
+    await page.locator('#ltest').click();
+    await page.getByText('Question 1: use ______ here.', { exact: true }).waitFor();
+    assert.deepEqual(quizWords, storyWords);
+    await page.locator('.choice').filter({ has: page.getByText(quizWords[0], { exact: true }) }).click();
+    await page.locator('#qnext').click();
+    await page.getByText('Question 2: use ______ here.', { exact: true }).waitFor();
+    await page.locator('#qdone').click(); await page.locator('#review').waitFor();
+
+    storyMode = 'invalid';
+    await learn(); await page.locator('#lshow').waitFor();
+    assert(failures.some(s => s.includes('Going straight to the cards')));
+    await page.keyboard.press('Escape');
+    quizError = true;
+    await page.locator('#quizbtn').click(); await page.locator('#qstart').click(); await page.locator('.choice').first().waitFor();
+    assert(failures.some(s => s.includes('Using your own examples')));
+    await page.keyboard.press('Escape');
+
+    // Navigation cancels a pending start, including repeated Enter while Start is disabled.
+    storyMode = 'hold';
+    const sent = page.waitForRequest(endpoint);
+    await learn(); await sent;
+    await page.keyboard.press('Enter'); await page.keyboard.press('Escape');
+    await page.locator('#review').waitFor();
+    const cancelled = page.waitForResponse(endpoint);
+    releaseStory(); await cancelled;
+    await page.waitForFunction(() => !document.querySelector('#conn').textContent.includes('Working'));
+    assert.equal(await page.locator('#review').isVisible(), true);
+    assert.equal(stories, 3);
+    assert.equal(quizzes, 2);
+  } finally {
+    releaseTranslation(); releaseStory();
+    await page.unroute(endpoint);
+    page.off('dialog', remember);
+  }
+};

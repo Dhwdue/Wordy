@@ -9,6 +9,8 @@ const domain = new Set(['notebook', 'exchange', 'phrases', 'study', 'study-sessi
   'portable-preferences', 'theme', 'provider-config', 'runtime-defaults']);
 const adapters = new Set(['notebook-store', 'browser-preferences', 'ai-connection']);
 const features = new Set(['entry-editor', 'ledger', 'expression-chat', 'settings-panel', 'study-screen']);
+const views = new Set(['connection-view', 'study-view']);
+const sharedUI = new Set(['ui', 'speech']);
 const files = ['app.js', ...readdirSync(new URL('modules/', root)).filter(n => n.endsWith('.mjs')).map(n => 'modules/' + n)];
 const fileName = file => posix.basename(file, '.mjs');
 
@@ -26,6 +28,9 @@ const parsed = new Map(files.map(file => [file, [...nodes(parse(readFileSync(new
 }))]]));
 
 test('all native modules are reachable, acyclic, local and point inwards', () => {
+  const roles = [...domain, ...adapters, ...features, ...views, ...sharedUI];
+  assert.deepEqual(roles.sort(), files.filter(f => f !== 'app.js').map(fileName).sort(),
+    'Classify every new runtime module before it can introduce an unreviewed dependency');
   const done = new Set(), active = [];
   function visit(file) {
     assert(!active.includes(file), [...active, file].join(' -> '));
@@ -40,6 +45,8 @@ test('all native modules are reachable, acyclic, local and point inwards', () =>
       const from = fileName(file), to = fileName(target);
       if (domain.has(from)) assert(domain.has(to), file + ' imports an adapter or UI');
       if (adapters.has(from)) assert(domain.has(to) || adapters.has(to), file + ' depends on UI');
+      if (sharedUI.has(from)) assert(sharedUI.has(to) || domain.has(to), file + ' imports a view, feature or adapter');
+      if (views.has(from)) assert(domain.has(to) || sharedUI.has(to), file + ' imports a feature or adapter');
       if (features.has(from)) assert(!features.has(to), file + ' imports a peer feature; compose at the entry point');
       visit(target);
     }
@@ -62,6 +69,12 @@ test('the domain stays independent of DOM, browser storage and network; I/O has 
       if (node.type === 'Identifier' && domain.has(owner)) {
         assert(!['document', 'window', 'fetch', 'localStorage', 'sessionStorage', 'XMLHttpRequest', 'navigator'].includes(node.name),
           file + ' references browser I/O: ' + node.name);
+      }
+      if (node.type === 'Identifier' && owner !== 'app.js') {
+        if (['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon'].includes(node.name)) {
+          assert(['ai-connection', 'notebook-store'].includes(owner), file + ' bypasses a network adapter');
+        }
+        if (['sessionStorage', 'localStorage'].includes(node.name)) assert.fail(file + ' must receive storage from composition');
       }
       if (node.type === 'MemberExpression' && ['getItem', 'setItem', 'removeItem'].includes(node.property.name)) {
         assert(storage.has(owner), file + ' bypasses the persistence owner');

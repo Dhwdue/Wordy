@@ -8,6 +8,7 @@ class BrowserAssets:
         self.root = root
         self._types = {
             'index.html': 'text/html',
+            'runtime-defaults.json': 'application/json',
             'styles.css': 'text/css',
             'lib.js': 'text/javascript',
             'app.js': 'text/javascript',

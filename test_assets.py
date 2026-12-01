@@ -9,7 +9,7 @@ class BrowserAssetsTest(unittest.TestCase):
     def test_packaged_paths_cover_the_public_urls(self):
         root = Path(__file__).resolve().parent
         assets = BrowserAssets(root)
-        core = {'index.html', 'app.js', 'lib.js', 'styles.css', 'assets/icon.svg',
+        core = {'runtime-defaults.json', 'index.html', 'app.js', 'lib.js', 'styles.css', 'assets/icon.svg',
                 'docs/ai-setup.md', 'docs/ai-setup.zh-CN.md'}
         self.assertTrue(core.issubset(set(assets)))
         self.assertEqual(assets.read('/'), assets.read('/index.html'))

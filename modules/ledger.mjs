@@ -1,0 +1,234 @@
+import { $, esc, dots, GEAR, CHEV, bold, placeThumbs } from './ui.mjs';
+import { spk } from './speech.mjs';
+import { CATS, label, today } from './notebook.mjs';
+import { drawReview, isDue } from './study.mjs';
+
+function matchesScope(entry, { kind, cat }, day) {
+  if (kind === 'cat') return entry.category === cat;
+  if (kind === 'flag') return entry.flag;
+  if (kind === 'star') return entry.star;
+  if (kind === 'due') return isDue(entry, day);
+  return true;
+}
+
+export function visibleEntries(entries, { scope, query, sortKey, sortDir }, day = today()) {
+  const needle = query.toLowerCase();
+  const rows = entries.filter(e => matchesScope(e, scope, day) && (!needle ||
+    [e.phrase, e.meaning, e.ex1, e.ex2, e.note].join(' ').toLowerCase().includes(needle)));
+  const direction = sortDir === 'asc' ? 1 : -1;
+  const categoryIndex = e => CATS.findIndex(c => c.key === e.category);
+  rows.sort((a, b) => {
+    let value;
+    switch (sortKey) {
+      case 'phrase': value = a.phrase.localeCompare(b.phrase); break;
+      case 'use': value = a.use - b.use; break;
+      case 'cat': value = categoryIndex(a) - categoryIndex(b); break;
+      case 'weak': value = a.srs.misses - b.srs.misses; break;
+      default: value = a.id - b.id;
+    }
+    return value * direction || b.id - a.id;
+  });
+  return rows;
+}
+
+// The notebook owns entries and persisted preferences. Selection, sorting and the current
+// review page belong to this view and can be discarded when a backup replaces the notebook.
+export function createLedger(notebook, { editor, persist, render, selectionChanged }) {
+  const main = $('#main');
+  const list = { scope: { kind: 'all' }, query: '', sortKey: 'new', sortDir: 'desc', selected: null };
+  const review = { ids: [], i: 0, dirty: true };
+
+  function rowsHTML(rows) {
+    if (!rows.length) return `<p class="muted" style="margin-top:20px">Nothing here${list.query ? ' for "' + esc(list.query) + '"' : ''}.</p>`;
+    const ex = notebook.showEx;
+    const th = (key, name) => {
+      const active = list.sortKey === key;
+      const direction = list.sortDir === 'asc' ? 'ascending' : 'descending';
+      const arrow = active ? `<span class="arr" aria-hidden="true">${list.sortDir === 'asc' ? '▲' : '▼'}</span>` : '';
+      return `<th data-sort="${key}"${active ? ` aria-sort="${direction}"` : ''}><button type="button">${name}${arrow}</button></th>`;
+    };
+    let h = `<table><colgroup><col class="c-ph"><col class="c-mn"><col class="c-ex"><col class="c-cat"><col class="c-use"></colgroup>
+      <tr>${th('phrase', 'Phrase')}<th>Meaning</th><th>${ex ? 'Examples' : ''}</th>${th('cat', 'Category')}${th('use', 'Use')}</tr>`;
+    for (const e of rows) {
+      if (editor.editingId === e.id) { h += `<tr><td colspan="5" style="padding:8px 0">${editor.editHTML(e)}</td></tr>`; continue; }
+      const ph = (e.flag ? `<mark>${esc(e.phrase)}</mark>` : esc(e.phrase)) + (e.star ? ' <span class="star on">★</span>' : '') + spk(e.phrase);
+      h += `<tr class="row ${list.selected === e.id ? 'sel' : ''}" data-id="${e.id}"><td class="ph">${ph}</td><td>${esc(e.meaning)}${ex && e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</td><td class="exc">${ex ? `<div>${esc(e.ex1)}</div>${e.ex2 ? `<div>${esc(e.ex2)}</div>` : ''}` : ''}</td><td class="cat">${label(e.category)}</td><td>${dots(e.use)}</td></tr>`;
+    }
+    return h + '</table>';
+  }
+
+  function syncReview(fresh = false) {
+    const r = review;
+    if (!fresh && !r.dirty) return;
+    const batch = drawReview(notebook.entries, notebook.reviewHistory, fresh ? [] : r.ids, notebook.settings.reviewCount);
+    r.ids = batch.ids;
+    notebook.reviewHistory = batch.history;
+    r.dirty = false;
+    persist('reviewHistory', batch.history);
+    if (fresh || r.i >= r.ids.length) r.i = 0;
+  }
+  function reviewHTML() {
+    syncReview();
+    const e = notebook.entries.find(x => x.id === review.ids[review.i]); if (!e) return '';
+    const ex = e.ex1 || e.ex2;
+    const sentence = bold(ex, e.phrase) || `<b>${esc(e.phrase)}</b>${ex ? ' — ' + esc(ex) : ''}`;
+    const other = e.ex1 && e.ex2 ? ` &nbsp;·&nbsp; ${esc(e.ex2)}` : '';
+    const position = review.i + 1, count = review.ids.length;
+    return `<button class="story-nav" data-nav="-1" title="Previous card (←)" aria-label="Previous card">${CHEV('l')}</button>
+      <div class="story-text" data-edit><div class="s">${sentence}<span class="story-speaker">${spk(ex || e.phrase)}</span></div>
+      <div class="m">${esc(e.meaning)}${other}</div></div>
+      <button class="story-nav" data-nav="1" title="Next card (→) · ${position} of ${count}" aria-label="Next card, currently ${position} of ${count}">
+        <span class="story-count" aria-hidden="true">${position} / ${count}</span>
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <circle class="timer-track" cx="16" cy="16" r="13.5"/>
+          <circle class="timer-arc" cx="16" cy="16" r="13.5" pathLength="100" transform="rotate(-90 16 16)"/>
+          <path d="m14 11 5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg></button>`;
+  }
+  function renderReview() {
+    const card = $('#review');
+    if (card) {
+      card.innerHTML = reviewHTML();
+      card.dataset.id = review.ids[review.i] || '';
+    }
+  }
+  function stepReview(d) {
+    if (!$('#review')) return;
+    const r = review, n = r.ids.length;
+    if (!n) return;
+    if (d > 0 && r.i === n - 1) syncReview(true);
+    else r.i = (r.i + d + n) % n;
+    renderReview();
+  }
+  main.addEventListener('animationend', ev => {
+    if (ev.animationName === 'review-timer' && !document.hidden) stepReview(1);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) renderReview();
+  });
+
+  function html(expand, studyBusy) {
+    const rows = visibleEntries(notebook.entries, list);
+    const empty = !notebook.entries.length;
+    const card = empty ? '' : reviewHTML();
+    return `${editor.addHTML(expand, studyBusy)}
+    ${empty ? '<p class="muted">Add your first phrase above. You can enter the meaning yourself or connect AI in Settings.</p>'  : `
+    <div class="story glass" id="review" data-id="${review.ids[review.i]}">${card}</div>
+    <div class="tools"><input id="q" class="field" aria-label="Search your notebook" placeholder="Search English or 中文" value="${esc(list.query)}">
+      <label><input type="checkbox" id="showex" ${notebook.showEx ? 'checked' : ''}> examples</label>
+      <select class="pop" id="sort" aria-label="Sort notebook"><option value="new" ${list.sortKey === 'new' ? 'selected' : ''}>Newest</option><option value="weak" ${list.sortKey === 'weak' ? 'selected' : ''}>Most missed</option><option value="phrase" ${list.sortKey === 'phrase' ? 'selected' : ''}>A–Z</option><option value="use" ${list.sortKey === 'use' ? 'selected' : ''}>Most common</option></select>
+      <span id="count">${rows.length} shown</span></div>
+    <div id="rows">${rowsHTML(rows)}</div>`}`;
+  }
+
+  function sidebarHTML(view, bridged) {
+    const on = (k, c) => list.scope.kind === k && (k !== 'cat' || list.scope.cat === c) && view === 'ledger' ? 'on' : '';
+    const day = today();
+    const nav = (kind, cat, text, tip) => {
+      const count = notebook.entries.filter(e => matchesScope(e, { kind, cat }, day)).length;
+      return `<button class="nav ${on(kind, cat)}" data-k="${kind}" data-c="${cat || ''}"${tip ? ` title="${tip}"` : ''}><span>${text}</span><span>${count}</span></button>`;
+    };
+    return `<div class="sh"><h1 class="brand"><img src="${$('link[rel=icon]').href}" alt="">Wordy</h1><span><button class="ic ${view === 'settings' ? 'on' : ''}" id="gear" title="Settings">${GEAR}</button><button class="ic" id="collapse" title="Hide sidebar">${CHEV('l')}</button></span></div>
+    ${nav('all', '', 'All')}
+    ${CATS.map(c => nav('cat', c.key, c.label)).join('')}
+    <span class="lbl">Study</span>
+    ${nav('flag', '', '<mark>Need work</mark>', 'Missed twice or more')}
+    ${nav('star', '', '<span class="star on">★</span> Starred', 'Words you starred to drill again')}
+    ${nav('due', '', 'Due today', 'What the review schedule says to redo today')}
+    <button class="btn wide" id="learnbtn" ${notebook.entries.length < 2 ? 'disabled' : ''}>Learn</button>
+    <button class="btn wide" id="quizbtn" ${notebook.entries.length < 2 ? 'disabled' : ''}>Quiz</button>
+    <button type="button" id="conn" aria-label="AI connection settings"></button>
+    <button class="btn q" id="quit" type="button" ${bridged ? '' : 'hidden'}>Quit</button>`;
+  }
+
+  function redrawRows() {
+    const root = $('#rows');
+    if (!root) return;
+    const rows = visibleEntries(notebook.entries, list);
+    root.innerHTML = rowsHTML(rows);
+    $('#count').textContent = rows.length + ' shown';
+    placeThumbs(root);
+  }
+
+  function select(id) {
+    list.selected = id;
+    main.querySelectorAll('#rows tr.row').forEach(row => row.classList.toggle('sel', +row.dataset.id === id));
+    selectionChanged();
+  }
+
+  main.addEventListener('click', ev => {
+    const t = ev.target;
+    if (!$('#add') || t.closest('.form, .seg, [data-say], #addbtn, #add-manual, #expand')) return;
+    const th = t.closest('th[data-sort]');
+    if (th) {
+      const key = th.dataset.sort;
+      list.sortDir = list.sortKey === key ? (list.sortDir === 'asc' ? 'desc' : 'asc') : (key === 'use' ? 'desc' : 'asc');
+      list.sortKey = key;
+      $('#sort').value = ['phrase', 'use'].includes(key) ? key : 'new';
+      redrawRows();
+      if (ev.detail === 0) main.querySelector(`th[data-sort="${key}"] button`)?.focus();
+      return;
+    }
+    const card = t.closest('#review');
+    if (card) {
+      const nav = t.closest('[data-nav]');
+      if (nav) return stepReview(+nav.dataset.nav);
+      if (t.closest('[data-edit]') && card.dataset.id) {
+        editor.edit(+card.dataset.id);
+        list.query = '';
+        if (!visibleEntries(notebook.entries, list).some(e => e.id === editor.editingId)) list.scope = { kind: 'all' };
+        render();
+      }
+      return;
+    }
+    const row = t.closest('#rows tr.row');
+    if (row) select(+row.dataset.id); // Preserve the DOM for the subsequent double-click.
+    else if (list.selected) select(null);
+  });
+  main.addEventListener('dblclick', ({ target }) => {
+    const row = target.closest('#rows tr.row');
+    if (row) { editor.edit(+row.dataset.id); list.selected = null; render(); }
+  });
+  main.addEventListener('input', ({ target }) => {
+    if (target.id === 'q') { list.query = target.value; redrawRows(); }
+  });
+  main.addEventListener('change', ({ target }) => {
+    if (target.id === 'showex') {
+      notebook.showEx = target.checked; persist('showEx', target.checked); redrawRows();
+    }
+    if (target.id === 'sort') {
+      list.sortKey = target.value; list.sortDir = target.value === 'phrase' ? 'asc' : 'desc'; redrawRows();
+    }
+  });
+
+  function invalidateReview(reset = false) {
+    if (reset) { review.ids = []; review.i = 0; }
+    review.dirty = true;
+  }
+
+  return {
+    html, sidebarHTML,
+    get contextId() { return editor.editingId || list.selected; },
+    setScope(kind, cat) { list.scope = kind === 'cat' ? { kind, cat } : { kind }; editor.edit(null); },
+    invalidateReview,
+    reset() {
+      editor.reset();
+      list.selected = null; list.query = ''; list.scope = { kind: 'all' };
+      invalidateReview(true);
+    },
+    keydown(ev, typing) {
+      if (typing) {
+        if (ev.key === 'Escape' && ev.target.id === 'q') { list.query = ''; ev.target.value = ''; redrawRows(); ev.target.blur(); }
+        else if (ev.key === 'Escape' && editor.hasDraft) { editor.cancel(); render(); }
+        return;
+      }
+      if (ev.key === '/' && $('#q')) { ev.preventDefault(); $('#q').focus(); return; }
+      if (ev.key === 'ArrowLeft') return stepReview(-1);
+      if (ev.key === 'ArrowRight') return stepReview(1);
+      if (ev.key === 'Escape') {
+        if (editor.hasDraft) { editor.cancel(); render(); }
+        else if (list.selected) select(null);
+      }
+    },
+  };
+}

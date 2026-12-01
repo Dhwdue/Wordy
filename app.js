@@ -1,15 +1,16 @@
+import { createLedger } from './modules/ledger.mjs';
 import { createStudyScreen } from './modules/study-screen.mjs';
 import { createEntryEditor } from './modules/entry-editor.mjs';
-import { $, esc, dots, GEAR, CHEV, bold, segHTML, placeThumbs, bindSegments } from './modules/ui.mjs';
+import { $, CHEV, placeThumbs, bindSegments } from './modules/ui.mjs';
 import { createSettingsPanel } from './modules/settings-panel.mjs';
 import { codex } from './modules/runtime-defaults.mjs';
 import { portablePreferences } from './modules/portable-preferences.mjs';
-import { CATS, starters, label, readNotebook, entryDraft, appendEntry, duplicateForDraft, mergeSentence, findDup } from './modules/notebook.mjs';
-import { hasStudyScope, isDue, shuffle, MAX_REVIEW_COUNT, reviewCount, drawReview, pickSession, poolSize } from './modules/study.mjs';
-import { prompts, makePrompt, parseStory, parseQuiz, parseAI } from './modules/prompts.mjs';
-import { toMarkdown, toCSV, fromCSV, uniqueCsvEntries } from './modules/exchange.mjs';
+import { starters, label, readNotebook, entryDraft, appendEntry } from './modules/notebook.mjs';
+import { shuffle, reviewCount } from './modules/study.mjs';
+import { makePrompt } from './modules/prompts.mjs';
+import { toMarkdown, toCSV } from './modules/exchange.mjs';
 import { createExpressionChat } from './modules/expression-chat.mjs';
-import { spk, bindSpeech } from './modules/speech.mjs';
+import { bindSpeech } from './modules/speech.mjs';
 import { createBrowserPreferences } from './modules/browser-preferences.mjs';
 import { createNotebookStore } from './modules/notebook-store.mjs';
 import { createProviderConfig } from './modules/provider-config.mjs';
@@ -24,8 +25,7 @@ const preferences = createBrowserPreferences(localStorage, {
 });
 const S = {
   ...preferences.read({ wide: innerWidth > 700, legacyPort: location.port === '8766' }),
-  entries: [], view: 'ledger', sel: null, scope: { kind: 'all' }, q: '', sortKey: 'new', sortDir: 'desc',
-  bridged: false, review: { ids: [], i: 0, dirty: true },
+  entries: [], view: 'ledger', bridged: false,
 };
 const saveSettings = () => preferences.persist('settings', S.settings);
 const ai = createAIConnection(providerConfig, S.settings, {
@@ -59,7 +59,7 @@ async function load() {
 }
 
 function save() {
-  S.review.dirty = true;
+  ledger.invalidateReview();
   return notebookStore.save(S.entries, S.bridged);
 }
 
@@ -85,89 +85,18 @@ const chat = createExpressionChat({
   persistPosition: preferences.persist,
 });
 
+const ledger = createLedger(S, { editor: entryEditor, persist: preferences.persist,
+  render, selectionChanged: updateChatTarget });
+
 function updateChatTarget() {
   if (FULL()) {
     chat.setTarget(study.chatEntry, study.showChat);
   } else {
-    const id = entryEditor.editingId || S.sel;
+    const id = ledger.contextId;
     const entry = id ? S.entries.find(e => e.id === id) : null;
     chat.setTarget(entry, !['settings', 'setup', 'lsetup'].includes(S.view));
   }
 }
-
-// ---------- ledger ----------
-function visible() {
-  let r = S.entries;
-  const sc = S.scope;
-  if (sc.kind === 'cat') r = r.filter(e => e.category === sc.cat);
-  else if (sc.kind === 'flag') r = r.filter(e => e.flag);
-  else if (sc.kind === 'star') r = r.filter(e => e.star);
-  else if (sc.kind === 'due') r = r.filter(e => isDue(e));
-  if (S.q) { const q = S.q.toLowerCase(); r = r.filter(e => [e.phrase, e.meaning, e.ex1, e.ex2, e.note].join(' ').toLowerCase().includes(q)); }
-  r = r.slice();
-  const k = S.sortKey, d = S.sortDir === 'asc' ? 1 : -1;
-  const catIdx = e => CATS.findIndex(c => c.key === e.category);
-  r.sort((a, b) => {
-    const v = k === 'phrase' ? a.phrase.localeCompare(b.phrase) : k === 'use' ? a.use - b.use : k === 'cat' ? catIdx(a) - catIdx(b) : k === 'weak' ? a.srs.misses - b.srs.misses : a.id - b.id;
-    return v * d || b.id - a.id;
-  });
-  return r;
-}
-function rowsHTML() {
-  const rows = visible();
-  if (!rows.length) return `<p class="muted" style="margin-top:20px">Nothing here${S.q ? ' for "' + esc(S.q) + '"' : ''}.</p>`;
-  const ex = S.showEx;
-  const th = (k, lab) => `<th data-sort="${k}">${lab}${S.sortKey === k ? `<span class="arr">${S.sortDir === 'asc' ? '▲' : '▼'}</span>` : ''}</th>`;
-  let h = `<table><colgroup><col class="c-ph"><col class="c-mn"><col class="c-ex"><col class="c-cat"><col class="c-use"></colgroup>
-    <tr>${th('phrase', 'Phrase')}<th>Meaning</th><th>${ex ? 'Examples' : ''}</th>${th('cat', 'Category')}${th('use', 'Use')}</tr>`;
-  for (const e of rows) {
-    if (entryEditor.editingId === e.id) { h += `<tr><td colspan="5" style="padding:8px 0">${entryEditor.editHTML(e)}</td></tr>`; continue; }
-    const ph = (e.flag ? `<mark>${esc(e.phrase)}</mark>` : esc(e.phrase)) + (e.star ? ' <span class="star on">★</span>' : '') + spk(e.phrase);
-    h += `<tr class="row ${S.sel === e.id ? 'sel' : ''}" data-id="${e.id}"><td class="ph">${ph}</td><td>${esc(e.meaning)}${ex && e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</td><td class="exc">${ex ? `<div>${esc(e.ex1)}</div>${e.ex2 ? `<div>${esc(e.ex2)}</div>` : ''}` : ''}</td><td class="cat">${label(e.category)}</td><td>${dots(e.use)}</td></tr>`;
-  }
-  return h + '</table>';
-}
-function syncReview(fresh = false) {
-  const r = S.review;
-  if (!fresh && !r.dirty) return;
-  const batch = drawReview(S.entries, S.reviewHistory, fresh ? [] : r.ids, S.settings.reviewCount);
-  r.ids = batch.ids;
-  S.reviewHistory = batch.history;
-  r.dirty = false;
-  preferences.persist('reviewHistory', batch.history);
-  if (fresh || r.i >= r.ids.length) r.i = 0;
-}
-function reviewHTML() {
-  syncReview();
-  const e = S.entries.find(x => x.id === S.review.ids[S.review.i]); if (!e) return '';
-  const ex = e.ex1 || e.ex2;
-  const sentence = bold(ex, e.phrase) || `<b>${esc(e.phrase)}</b>${ex ? ' — ' + esc(ex) : ''}`;
-  const other = e.ex1 && e.ex2 ? ` &nbsp;·&nbsp; ${esc(e.ex2)}` : '';
-  const position = S.review.i + 1, count = S.review.ids.length;
-  return `<button class="story-nav" data-nav="-1" title="Previous card (←)" aria-label="Previous card">${CHEV('l')}</button>
-    <div class="story-text" data-edit><div class="s">${sentence}<span class="story-speaker">${spk(ex || e.phrase)}</span></div>
-    <div class="m">${esc(e.meaning)}${other}</div></div>
-    <button class="story-nav" data-nav="1" title="Next card (→) · ${position} of ${count}" aria-label="Next card, currently ${position} of ${count}">
-      <span class="story-count" aria-hidden="true">${position} / ${count}</span>
-      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <circle class="timer-track" cx="16" cy="16" r="13.5"/>
-        <circle class="timer-arc" cx="16" cy="16" r="13.5" pathLength="100" transform="rotate(-90 16 16)"/>
-        <path d="m14 11 5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg></button>`;
-}
-function renderReview() { const r = $('#review'); if (r) { r.innerHTML = reviewHTML(); r.dataset.id = S.review.ids[S.review.i] || ''; } }
-function stepReview(d) {
-  if (S.view !== 'ledger') return;
-  const r = S.review, n = r.ids.length;
-  if (!n) return;
-  if (d > 0 && r.i === n - 1) syncReview(true);
-  else r.i = (r.i + d + n) % n;
-  renderReview();
-}
-document.addEventListener('animationend', ev => { if (ev.animationName === 'review-timer' && S.view === 'ledger' && !document.hidden) stepReview(1); });
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && S.view === 'ledger') renderReview();
-});
 
 async function recheck(signIn = false) {
   if (ai.status.testing) return;
@@ -206,35 +135,6 @@ function welcomeHTML() {
     <label class="btn q file-pick">Choose a backup<input type="file" id="loadjson" accept=".json,application/json" aria-label="Choose a backup"></label>
     <button class="btn t" id="start-empty">Start empty</button></div></section>`;
 }
-function ledgerHTML() {
-  const empty = !S.entries.length;
-  const card = empty ? '' : reviewHTML();
-  return `${entryEditor.addHTML(expandBtn(), study.busy)}
-  ${empty ? '<p class="muted">Add your first phrase above. You can enter the meaning yourself or connect AI in Settings.</p>'  : `
-  <div class="story glass" id="review" data-id="${S.review.ids[S.review.i]}">${card}</div>
-  <div class="tools"><input id="q" class="field" aria-label="Search your notebook" placeholder="Search English or 中文" value="${esc(S.q)}">
-    <label><input type="checkbox" id="showex" ${S.showEx ? 'checked' : ''}> examples</label>
-    <select class="pop" id="sort" aria-label="Sort notebook"><option value="new" ${S.sortKey === 'new' ? 'selected' : ''}>Newest</option><option value="weak" ${S.sortKey === 'weak' ? 'selected' : ''}>Most missed</option><option value="phrase" ${S.sortKey === 'phrase' ? 'selected' : ''}>A–Z</option><option value="use" ${S.sortKey === 'use' ? 'selected' : ''}>Most common</option></select>
-    <span id="count"></span></div>
-  <div id="rows">${rowsHTML()}</div>`}`;
-}
-function sideHTML() {
-  const cnt = f => S.entries.filter(f).length;
-  const on = (k, c) => S.scope.kind === k && (k !== 'cat' || S.scope.cat === c) && S.view === 'ledger' ? 'on' : '';
-  const nav = (k, c, lab, n, tip) => `<button class="nav ${on(k, c)}" data-k="${k}" data-c="${c || ''}"${tip ? ` title="${tip}"` : ''}><span>${lab}</span><span>${n}</span></button>`;
-  return `<div class="sh"><h1 class="brand"><img src="${$('link[rel=icon]').href}" alt="">Wordy</h1><span><button class="ic ${S.view === 'settings' ? 'on' : ''}" id="gear" title="Settings">${GEAR}</button><button class="ic" id="collapse" title="Hide sidebar">${CHEV('l')}</button></span></div>
-  ${nav('all', '', 'All', S.entries.length)}
-  ${CATS.map(c => nav('cat', c.key, c.label, cnt(e => e.category === c.key))).join('')}
-  <span class="lbl">Study</span>
-  ${nav('flag', '', '<mark>Need work</mark>', cnt(e => e.flag), 'Missed twice or more')}
-  ${nav('star', '', '<span class="star on">★</span> Starred', cnt(e => e.star), 'Words you starred to drill again')}
-  ${nav('due', '', 'Due today', cnt(e => isDue(e)), 'What the review schedule says to redo today')}
-  <button class="btn wide" id="learnbtn" ${S.entries.length < 2 ? 'disabled' : ''}>Learn</button>
-  <button class="btn wide" id="quizbtn" ${S.entries.length < 2 ? 'disabled' : ''}>Quiz</button>
-  <button type="button" id="conn" aria-label="AI connection settings"></button>
-  <button class="btn q" id="quit" type="button" ${S.bridged ? '' : 'hidden'}>Quit</button>`;
-}
-
 const study = createStudyScreen({
   entries: () => S.entries, configs: { quiz: S.quizCfg, learn: S.learnCfg }, persist: preferences.persist,
   ask: askAI, configured: () => ai.status.configured, save, render, view: () => S.view,
@@ -244,7 +144,7 @@ const study = createStudyScreen({
 // ---------- settings ----------
 const settingsPanel = createSettingsPanel({
   main: $('#main'), settings: S.settings, persist: value => preferences.persist('settings', value), render,
-  reviewChanged() { S.review.ids = []; S.review.i = 0; S.review.dirty = true; },
+  reviewChanged: () => ledger.invalidateReview(true),
 });
 function download(name, text, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); URL.revokeObjectURL(a.href);
@@ -257,20 +157,14 @@ function render() {
   const onboarding = S.view === 'welcome' || S.view === 'connect';
   $('#app').className = onboarding ? 'welcome-screen' : FULL() ? 'quiz' : S.side ? '' : 'nosb';
   $('#side').hidden = FULL() || onboarding;
-  $('#side').innerHTML = sideHTML();
+  $('#side').innerHTML = ledger.sidebarHTML(S.view, S.bridged);
   $('#main').innerHTML = S.view === 'welcome' ? welcomeHTML() : S.view === 'connect' ? connectionHTML(S.settings, providerConfig, ai.status, true) : S.view === 'settings' ? settingsPanel.html({ expand: expandBtn(), dataFile: S.dataFile, connection: connectionHTML(S.settings, providerConfig, ai.status), bulk: entryEditor.bulkHTML() })
-    : (FULL() || S.view === 'setup' || S.view === 'lsetup') ? study.html(S.view, expandBtn()) : ledgerHTML();
+    : (FULL() || S.view === 'setup' || S.view === 'lsetup') ? study.html(S.view, expandBtn()) : ledger.html(expandBtn(), study.busy);
   renderSaveStatus(); paintConnection(S.settings, providerConfig, ai.status);
-  if (S.view === 'ledger') { const c = $('#count'); if (c) c.textContent = visible().length + ' shown'; if (!entryEditor.hasDraft && innerWidth > 700) $('#add')?.focus(); }
+  if (S.view === 'ledger' && !entryEditor.hasDraft && innerWidth > 700) $('#add')?.focus();
   if (S.view === 'quiz' && study.finishedQuiz) $('#qdone')?.focus();
   placeThumbs(); updateChatTarget();
 }
-function markSelection() {
-  document.querySelectorAll('#rows tr.row').forEach(r => r.classList.toggle('sel', +r.dataset.id === S.sel));
-  updateChatTarget();
-}
-function rerender() { const r = $('#rows'); if (r) { r.innerHTML = rowsHTML(); $('#count').textContent = visible().length + ' shown'; placeThumbs(); } }
-
 $('#resolve-save').addEventListener('click', () => {
   download('wordy-unsaved.json', notebookStore.pendingBackup, 'application/json');
   if (!confirm('Keep the downloaded copy of your edits. Reload the last saved notebook?')) return;
@@ -300,7 +194,7 @@ $('#side').addEventListener('click', async ev => {
   if (b.id === 'learnbtn') { S.view = 'lsetup'; entryEditor.edit(null); return render(); }
   if (b.id === 'gear') { S.view = S.view === 'settings' ? 'ledger' : 'settings'; return render(); }
   if (b.id === 'collapse') { S.side = false; preferences.persist('side', false); return render(); }
-  S.scope = b.dataset.k === 'cat' ? { kind: 'cat', cat: b.dataset.c } : { kind: b.dataset.k }; S.view = 'ledger'; entryEditor.edit(null); render();
+  if (b.dataset.k) { ledger.setScope(b.dataset.k, b.dataset.c); S.view = 'ledger'; render(); }
 });
 $('#main').addEventListener('click', async ev => {
   const t = ev.target, b = t.closest('button');
@@ -318,24 +212,8 @@ $('#main').addEventListener('click', async ev => {
   if (b?.id === 'reconnect') return recheck(true);
   if (b?.id === 'expand') { S.side = true; preferences.persist('side', true); return render(); }
   if (t.closest('.seg')) return;
-  const th = t.closest('th[data-sort]');
-  if (th) { const k = th.dataset.sort; S.sortDir = S.sortKey === k ? (S.sortDir === 'asc' ? 'desc' : 'asc') : (k === 'use' ? 'desc' : 'asc'); S.sortKey = k; const sel = $('#sort'); if (sel) sel.value = ['phrase', 'use'].includes(k) ? k : 'new'; return rerender(); }
-  const rv = t.closest('#review');
-  if (rv) {
-    if (b?.dataset.nav) return stepReview(+b.dataset.nav);
-    if (t.closest('[data-edit]') && rv.dataset.id) {
-      entryEditor.edit(+rv.dataset.id); S.q = '';
-      if (!visible().some(e => e.id === entryEditor.editingId)) S.scope = { kind: 'all' };
-      return render();
-    }
-    return;
-  }
   if (b?.dataset.star) { const e = S.entries.find(x => x.id === +b.dataset.star); if (e) { e.star = !e.star; await save(); render(); } return; }
   const ask = t.closest('tr[data-ask]'); if (ask) return chat.open(+ask.dataset.ask);
-  const row = t.closest('tr.row');
-  // select in place: re-rendering here would swallow the double-click that opens the editor
-  if (row) { S.sel = +row.dataset.id; markSelection(); return; }
-  if (S.view === 'ledger' && S.sel && !t.closest('.form') && !t.closest('#review')) { S.sel = null; markSelection(); }
   if (S.view === 'settings' && b) {
     if (b.dataset.x === 'md') download('vocab_list.md', toMarkdown(S.entries), 'text/markdown');
     if (b.dataset.x === 'csv') download('vocab.csv', '﻿' + toCSV(S.entries), 'text/csv');
@@ -345,13 +223,8 @@ $('#main').addEventListener('click', async ev => {
     }
   }
 });
-$('#main').addEventListener('dblclick', ev => {
-  const row = ev.target.closest('tr.row'); if (!row) return;
-  entryEditor.edit(+row.dataset.id); S.sel = null; render();
-});
 $('#main').addEventListener('input', ev => {
   const t = ev.target;
-  if (t.id === 'q') { S.q = t.value; rerender(); }
   if (['s-model', 's-key', 's-base'].includes(t.id)) {
     const field = t.id.slice(2);
     ai.configure(field, t.value);
@@ -361,8 +234,6 @@ $('#main').addEventListener('input', ev => {
 });
 $('#main').addEventListener('change', async ev => {
   const t = ev.target;
-  if (t.id === 'showex') { S.showEx = t.checked; preferences.persist('showEx', t.checked); rerender(); }
-  if (t.id === 'sort') { S.sortKey = t.value; S.sortDir = t.value === 'phrase' ? 'asc' : 'desc'; rerender(); }
   if (t.id === 'loadjson' && t.files[0]) {
     if (notebookStore.status !== 'saved' || entryEditor.busy || study.busy) { t.value = ''; return alert('Wait for the current changes to finish saving before importing.'); }
     let entries, prefs;
@@ -376,13 +247,13 @@ $('#main').addEventListener('change', async ev => {
     // Only apply preferences after the file is on disk. A stale tab must not overwrite a newer notebook.
     try { await notebookStore.replace(entries); }
     catch (err) { t.value = ''; return alert(err.message); }
-    S.entries = entries; S.review = { ids: [], i: 0, dirty: true };
+    S.entries = entries; ledger.reset();
     const preferencesSaved = preferences.restore(S, prefs, firstImport);
     if (prefs?.settings) {
       ai.reset();
       settingsPanel.restored();
     }
-    entryEditor.reset(); S.sel = null; S.q = ''; S.scope = { kind: 'all' }; chat.close();
+    chat.close();
     S.view = firstImport ? 'connect' : 'ledger'; render();
     if (!preferencesSaved) alert('Your notebook was restored. Some preferences could only be kept in this tab. Keep your backup and import it again when browser storage is available.');
   }
@@ -391,15 +262,7 @@ document.addEventListener('keydown', ev => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName);
   if (chat.handleKey(ev)) return;
   if (study.handleKey(ev)) return;
-  if (typing) {
-    if (ev.key === 'Escape' && ev.target.id === 'q') { S.q = ''; ev.target.value = ''; rerender(); ev.target.blur(); }
-    else if (ev.key === 'Escape' && (entryEditor.hasDraft)) { entryEditor.cancel(); render(); }
-    return;
-  }
-  if (ev.key === '/') { ev.preventDefault(); $('#q')?.focus(); return; }
-  if (ev.key === 'ArrowLeft') return stepReview(-1);
-  if (ev.key === 'ArrowRight') return stepReview(1);
-  if (ev.key === 'Escape') { if (entryEditor.hasDraft) { entryEditor.cancel(); render(); } else if (S.sel) { S.sel = null; markSelection(); } }
+  ledger.keydown(ev, typing);
 });
 load().then(() => {
   render();

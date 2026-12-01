@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Serve one local vocabulary notebook and optional Codex requests."""
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,31 +16,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 from wordy.assets import BrowserAssets
+from wordy.launch import LaunchConfig
+from wordy.notebook import NotebookFile
 
-HERE = Path(__file__).resolve().parent
-ASSETS = BrowserAssets(HERE)
-LEGACY = not getattr(sys, 'frozen', False) and (HERE / 'vocab.json').is_file()
-support = Path.home() / ('Library/Application Support' if sys.platform == 'darwin' else '.local/share')
-APP_DATA = support / ('Wordy' if sys.platform == 'darwin' else 'wordy')
-config_file = APP_DATA / 'launch.json'
-config = json.loads(config_file.read_text(encoding='utf-8')) if config_file.is_file() else {}
-old_data = support / ('Lexicon' if sys.platform == 'darwin' else 'lexicon')
-if (old_data / 'vocab.json').is_file() and not (APP_DATA / 'vocab.json').exists():
-    APP_DATA = old_data
-DATA = Path(os.environ.get('WORDY_DATA_DIR') or os.environ.get('LEXICON_DATA_DIR') or config.get('notebookDirectory') or (HERE if LEGACY else APP_DATA)) / 'vocab.json'
-PORT = int(os.environ.get('WORDY_PORT') or os.environ.get('LEXICON_PORT') or config.get('port') or (8766 if LEGACY else 8767))
-URL = 'http://localhost:%d' % PORT
 MODEL = 'gpt-6.1-terra'
 MODELS = [MODEL, 'default']
 STATE = {'ready': None, 'model': MODEL, 'error': ''}
-EMPTY = b'{"version":1,"entries":[],"newNotebook":true}'
 WORK_DIR = tempfile.TemporaryDirectory(prefix='wordy-')
 WORK = WORK_DIR.name
 DROP = ('CODEX_', 'CLAUDE', 'ANTHROPIC_', 'OPENAI_', 'AI_AGENT')
 ENV = {k: v for k, v in os.environ.items() if not k.startswith(DROP)}
 ENV['PATH'] = os.pathsep.join([str(Path.home() / '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', ENV.get('PATH', '')])
 SESSION_LOCK = threading.Lock()
-SAVE_LOCK = threading.Lock()
 SESSIONS = set()
 STOPPING = threading.Event()
 
@@ -105,18 +91,16 @@ def ask(prompt, model=None, timeout=300, connect=False):
     return stdout.strip()
 
 
-def vocabulary():
-    try:
-        return DATA.read_bytes()
-    except FileNotFoundError:
-        return EMPTY
+class WordyServer(ThreadingHTTPServer):
+    daemon_threads = False
+
+    def __init__(self, address, notebook, assets):
+        self.notebook = notebook
+        self.assets = assets
+        super().__init__(address, Handler)
 
 
-def revision(data):
-    return '"' + hashlib.sha256(data).hexdigest() + '"'
-
-
-class H(BaseHTTPRequestHandler):
+class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass  # A Finder launch has no terminal.
 
@@ -145,12 +129,12 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == '/status':
-            return self.respond(200, dict(STATE, bridge=True, models=MODELS, dataFile=str(DATA),
+            return self.respond(200, dict(STATE, bridge=True, models=MODELS, dataFile=str(self.server.notebook.path),
                                           codexAvailable=bool(codex_path())))
         if path == '/vocab.json':
-            data = vocabulary()
-            return self.respond(200, data, etag=revision(data))
-        asset = ASSETS.read(path)
+            data, etag = self.server.notebook.read()
+            return self.respond(200, data, etag=etag)
+        asset = self.server.assets.read(path)
         if asset is not None:
             return self.respond(200, *asset)
         self.respond(404, {'error': 'Page not found.'})
@@ -172,21 +156,15 @@ class H(BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             return self.respond(400, {'error': 'Expected a JSON object.'})
         if self.path == '/save':
-            if body.get('version') != 1 or not isinstance(body.get('entries'), list):
-                return self.respond(400, {'error': 'Invalid notebook.'})
-            data = json.dumps(body, ensure_ascii=False, indent=1).encode()
-            with SAVE_LOCK:
-                base = self.headers.get('If-Match')
-                if base and base != revision(vocabulary()):
-                    return self.respond(412, {'error': 'Another tab changed this notebook.'})
-                tmp = DATA.with_suffix('.json.tmp')
-                try:
-                    DATA.parent.mkdir(parents=True, exist_ok=True)
-                    tmp.write_bytes(data)
-                    tmp.replace(DATA)
-                except OSError as error:
-                    return self.respond(500, {'error': str(error)})
-            return self.respond(200, {'ok': True}, etag=revision(data))
+            try:
+                etag = self.server.notebook.save(body, self.headers.get('If-Match'))
+            except ValueError as error:
+                return self.respond(400, {'error': str(error)})
+            except OSError as error:
+                return self.respond(500, {'error': str(error)})
+            if etag is None:
+                return self.respond(412, {'error': 'Another tab changed this notebook.'})
+            return self.respond(200, {'ok': True}, etag=etag)
         probe = self.path == '/reconnect'
         prompt = body.get('prompt', 'Reply with OK.' if probe else None)
         if not isinstance(prompt, str) or not prompt.strip():
@@ -203,26 +181,27 @@ class H(BaseHTTPRequestHandler):
 
 
 def main():
+    root = Path(__file__).resolve().parent
+    config = LaunchConfig.load(root, Path.home(), os.environ, sys.platform, getattr(sys, 'frozen', False))
     try:
-        server = ThreadingHTTPServer(('127.0.0.1', PORT), H)
+        server = WordyServer(('127.0.0.1', config.port), NotebookFile(config.notebook), BrowserAssets(root))
     except OSError:
         try:
-            with urllib.request.urlopen(URL + '/status', timeout=2) as r:
+            with urllib.request.urlopen(config.url + '/status', timeout=2) as r:
                 existing = json.load(r)
         except (OSError, ValueError):
             existing = {}
-        if existing.get('bridge') and existing.get('dataFile', str(DATA) if LEGACY else '') == str(DATA):
+        if existing.get('bridge') and existing.get('dataFile', str(config.notebook) if config.source_notebook else '') == str(config.notebook):
             if '--no-open' not in sys.argv:
-                webbrowser.open(URL)
+                webbrowser.open(config.url)
             return
-        message = 'Port %d is in use. Close the other app and reopen Wordy.' % PORT
+        message = 'Port %d is in use. Close the other app and reopen Wordy.' % config.port
         if getattr(sys, 'frozen', False) and sys.platform == 'darwin':
             subprocess.run(['osascript', '-e', 'display alert "Wordy" message "' + message + '"'])
         raise SystemExit(message)
     with server:
-        server.daemon_threads = False
         if '--no-open' not in sys.argv:
-            webbrowser.open(URL)
+            webbrowser.open(config.url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

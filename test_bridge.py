@@ -1,5 +1,6 @@
 import http.client
 import json
+import io
 from pathlib import Path
 import tempfile
 import threading
@@ -68,31 +69,79 @@ class BridgeTest(unittest.TestCase):
                 bridge.ask('Reply OK', connect=True)
             self.assertEqual(cli.call_count, 2)
 
+
+class ReopenTest(unittest.TestCase):
+    def test_busy_port_only_reopens_the_same_notebook(self):
+        config = bridge.LaunchConfig(Path('/test/notebook.json'), 9182, False)
+        for path in (str(config.notebook), '/different/notebook.json'):
+            with self.subTest(path=path), patch.object(bridge.LaunchConfig, 'load', return_value=config), \
+                    patch.object(bridge, 'WordyServer', side_effect=OSError('in use')), \
+                    patch.object(bridge.urllib.request, 'urlopen', return_value=io.BytesIO(
+                        json.dumps({'bridge': True, 'dataFile': path}).encode())), \
+                    patch.object(bridge.webbrowser, 'open') as open_tab:
+                if path == str(config.notebook):
+                    bridge.main()
+                    open_tab.assert_called_once_with('http://localhost:9182')
+                else:
+                    with self.assertRaisesRegex(SystemExit, 'Port 9182 is in use'):
+                        bridge.main()
+                    open_tab.assert_not_called()
+
+
+class HttpContractTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / 'vocab.json'
+        assets = bridge.BrowserAssets(Path(__file__).resolve().parent)
+        self.server = bridge.WordyServer(('127.0.0.1', 0), bridge.NotebookFile(self.path), assets)
+        self.addCleanup(self.server.server_close)
+        thread = threading.Thread(target=self.server.serve_forever)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(self.server.shutdown)
+        self.conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+        self.addCleanup(self.conn.close)
+
     def test_first_save_and_a_stale_tab(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(bridge, 'DATA', Path(directory) / 'vocab.json'):
-            server = bridge.ThreadingHTTPServer(('127.0.0.1', 0), bridge.H)
-            self.addCleanup(server.server_close)
-            thread = threading.Thread(target=server.serve_forever)
-            thread.start()
-            self.addCleanup(thread.join)
-            self.addCleanup(server.shutdown)
-            conn = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=5)
-            self.addCleanup(conn.close)
-            conn.request('GET', '/vocab.json')
-            response = conn.getresponse()
-            initial = response.getheader('ETag')
-            self.assertEqual(json.load(response)['entries'], [])
-            notebook = {'version': 1, 'entries': [{'id': 1, 'phrase': 'take stock'}]}
-            conn.request('POST', '/save', json.dumps(notebook), {'If-Match': initial})
-            response = conn.getresponse()
-            self.assertEqual(response.status, 200)
-            self.assertNotEqual(response.getheader('ETag'), initial)
-            response.read()
-            conn.request('POST', '/save', json.dumps({'version': 1, 'entries': []}), {'If-Match': initial})
-            self.assertEqual(conn.getresponse().status, 412)
-            self.assertEqual(json.loads(bridge.DATA.read_bytes()), notebook)
-            conn.request('GET', '/test_bridge.py')
-            self.assertEqual(conn.getresponse().status, 404)
+        self.conn.request('GET', '/vocab.json')
+        response = self.conn.getresponse()
+        initial = response.getheader('ETag')
+        self.assertEqual(json.load(response), {'version': 1, 'entries': [], 'newNotebook': True})
+        self.assertFalse(self.path.exists())
+        notebook = {'version': 1, 'entries': [{'id': 1, 'phrase': 'take stock'}]}
+        self.conn.request('POST', '/save', json.dumps(notebook), {'If-Match': initial})
+        response = self.conn.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertNotEqual(response.getheader('ETag'), initial)
+        response.read()
+        self.conn.request('POST', '/save', json.dumps({'version': 1, 'entries': []}), {'If-Match': initial})
+        self.assertEqual(self.conn.getresponse().status, 412)
+        self.assertEqual(json.loads(self.path.read_bytes()), notebook)
+        self.conn.request('GET', '/test_bridge.py')
+        self.assertEqual(self.conn.getresponse().status, 404)
+
+    def test_existing_file_and_legacy_unconditional_save(self):
+        raw = b'{"version": 1, "entries": [], "extra": "kept"}'
+        self.path.write_bytes(raw)
+        self.conn.request('GET', '/vocab.json')
+        response = self.conn.getresponse()
+        first_revision = response.getheader('ETag')
+        self.assertEqual(response.read(), raw)
+        self.conn.request('POST', '/save', raw)
+        response = self.conn.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertNotEqual(response.getheader('ETag'), first_revision)
+        self.assertEqual(json.load(response), {'ok': True})
+        self.assertEqual(json.loads(self.path.read_bytes()), json.loads(raw))
+
+    def test_bad_notebook_keeps_existing_bytes(self):
+        self.path.write_bytes(b'previous contents')
+        self.conn.request('POST', '/save', '{"version": 1, "entries": null}')
+        response = self.conn.getresponse()
+        self.assertEqual(response.status, 400)
+        self.assertEqual(json.load(response), {'error': 'Invalid notebook.'})
+        self.assertEqual(self.path.read_bytes(), b'previous contents')
 
 
 if __name__ == '__main__':

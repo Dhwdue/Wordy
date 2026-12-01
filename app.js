@@ -1,5 +1,4 @@
-import { studyLabel, setupHTML, quizHTML, learnHTML } from './modules/study-view.mjs';
-import { QuizSession, LearnSession } from './modules/study-session.mjs';
+import { createStudyScreen } from './modules/study-screen.mjs';
 import { createEntryEditor } from './modules/entry-editor.mjs';
 import { $, esc, dots, GEAR, CHEV, bold, segHTML, placeThumbs, bindSegments } from './modules/ui.mjs';
 import { themeChoices } from './modules/theme.mjs';
@@ -26,7 +25,6 @@ const preferences = createBrowserPreferences(localStorage, {
 const S = {
   ...preferences.read({ wide: innerWidth > 700, legacyPort: location.port === '8766' }),
   entries: [], view: 'ledger', sel: null, scope: { kind: 'all' }, q: '', sortKey: 'new', sortDir: 'desc',
-  busy: false, quiz: null, learn: null,
   bridged: false, review: { ids: [], i: 0, dirty: true },
 };
 const promptDrafts = {};
@@ -48,9 +46,7 @@ function refreshTheme() {
 
 // ---------- segmented control ----------
 bindSegments((kind, v) => {
-  if (kind === 'qn') { S.quizCfg.n = +v; preferences.persist('quizCfg', S.quizCfg); }
-  if (kind === 'ln') { S.learnCfg.n = +v; preferences.persist('learnCfg', S.learnCfg); }
-  if (kind === 'qsrc') { S.quizCfg.src = v; preferences.persist('quizCfg', S.quizCfg); }
+  study.selectSegment(kind, v);
   if (kind === 'bmodel') { ai.configure('bridgeModel', v); render(); }
   if (kind === 'vendor' || kind === 'method') {
     let provider = v;
@@ -102,10 +98,8 @@ const chat = createExpressionChat({
 });
 
 function updateChatTarget() {
-  if (S.view === 'quiz' && S.quiz) {
-    chat.setTarget(S.quiz.finished ? null : S.quiz.q?.entry, S.quiz.answered !== null);
-  } else if (S.view === 'learn' && S.learn) {
-    chat.setTarget(S.learn.phase === 'cards' ? S.learn.words[S.learn.ci] : null, true);
+  if (FULL()) {
+    chat.setTarget(study.chatEntry, study.showChat);
   } else {
     const id = entryEditor.editingId || S.sel;
     const entry = id ? S.entries.find(e => e.id === id) : null;
@@ -227,7 +221,7 @@ function welcomeHTML() {
 function ledgerHTML() {
   const empty = !S.entries.length;
   const card = empty ? '' : reviewHTML();
-  return `${entryEditor.addHTML(expandBtn(), S.busy)}
+  return `${entryEditor.addHTML(expandBtn(), study.busy)}
   ${empty ? '<p class="muted">Add your first phrase above. You can enter the meaning yourself or connect AI in Settings.</p>'  : `
   <div class="story glass" id="review" data-id="${S.review.ids[S.review.i]}">${card}</div>
   <div class="tools"><input id="q" class="field" aria-label="Search your notebook" placeholder="Search English or 中文" value="${esc(S.q)}">
@@ -253,129 +247,11 @@ function sideHTML() {
   <button class="btn q" id="quit" type="button" ${S.bridged ? '' : 'hidden'}>Quit</button>`;
 }
 
-// ---------- quiz ----------
-async function startQuiz(explicit) {
-  const c = S.quizCfg;
-  const picked = explicit || pickSession(S.entries, { ...c, n: +c.n || S.entries.length });
-  if (!picked.length) return;
-  if (!explicit) preferences.persist('quizCfg', S.quizCfg);
-  let blanks = null;
-  if (c.src === 'ai' && ai.status.configured) {
-    S.busy = true; render();
-    try { blanks = parseQuiz(await askAI('quiz', picked)); }
-    catch (e) { alert('Could not write questions (' + e.message + '). Using your own examples instead.'); }
-    S.busy = false;
-  }
-  S.quiz = new QuizSession(picked, S.entries, explicit ? 'Just learned' : studyLabel(S.quizCfg), blanks);
-  S.view = 'quiz'; entryEditor.edit(null); render();
-}
-function nextQ() {
-  S.quiz.advance();
-  if (S.quiz.finished) save();
-}
-function answer(i) {
-  if (S.quiz.answer(i)) render();
-}
-// ---------- learn ----------
-// Two passes over one set of words: read them in a story the model wrote, then page through them as cards.
-async function startLearn() {
-  const c = S.learnCfg;
-  const words = pickSession(S.entries, { ...c, n: +c.n || S.entries.length });
-  if (!words.length) return;
-  preferences.persist('learnCfg', S.learnCfg);
-  S.busy = true; S.view = 'lsetup'; render();
-  let story = null;
-  try { if (ai.status.configured) story = parseStory(await askAI('story', words), words); }
-  catch (e) { alert('Could not write the story (' + e.message + '). Going straight to the cards.'); }
-  S.busy = false;
-  S.learn = new LearnSession(words, story?.passages);
-  S.view = 'learn'; entryEditor.edit(null); render();
-}
-function nextPassage() { S.learn.nextPassage(); render(); }
-function stepCard(direction) { S.learn.stepCard(direction); render(); }
-function revealCard() { S.learn.reveal(); render(); }
-
-// ---- pop-ups that sit outside #main, so a re-render cannot wipe them ----
-const killPops = () => { document.querySelectorAll('.peek').forEach(x => x.remove()); document.querySelectorAll('.tw.open').forEach(w => w.classList.remove('open')); };
-function place(el, rect) {
-  el.style.left = Math.max(12, Math.min(rect.left + scrollX, innerWidth - el.offsetWidth - 12)) + 'px';
-  el.style.top = (rect.bottom + scrollY + 190 > innerHeight + scrollY ? rect.top + scrollY - el.offsetHeight - 8 : rect.bottom + scrollY + 8) + 'px';
-}
-function popup(html, rect) {
-  const d = document.createElement('div');
-  d.className = 'peek';
-  d.innerHTML = html;
-  document.body.appendChild(d); place(d, rect);
-  return d;
-}
-function peek(w, e) {
-  killPops(); w.classList.add('open');
-  popup(`<b>${esc(e.phrase)}${spk(e.phrase)}</b>${esc(e.meaning)}<div class="n">${esc(label(e.category))}${e.note ? ' · ' + esc(e.note) : ''}</div>`,
-    w.getBoundingClientRect());
-}
-// the sentence the selection sits in, so the model glosses it in context and the saved example is a real one
-function sentenceAround(text, sel) {
-  const hit = text.split(/(?<=[.!?"])\s+/).find(x => x.includes(sel));
-  return (hit || text).trim();
-}
-function selectionInProse() {
-  const g = getSelection(); if (!g || g.isCollapsed || !g.rangeCount) return null;
-  const text = g.toString().trim().replace(/\s+/g, ' ');
-  if (!text || text.length > 70 || !/[A-Za-z]/.test(text)) return null;
-  const node = g.anchorNode, host = node && (node.nodeType === 1 ? node : node.parentNode);
-  if (!host || !host.closest?.('.prose')) return null;
-  return { text, rect: g.getRangeAt(0).getBoundingClientRect() };
-}
-async function translateSelection(sel) {
-  killPops();
-  const d = popup(`<b>${esc(sel.text)}</b><span class="n">Looking it up…</span>`, sel.rect);
-  const known = findDup(sel.text, S.entries);
-  if (known) {
-    d.innerHTML = `<b>${esc(known.phrase)}${spk(known.phrase)}</b>${esc(known.meaning)}<div class="n">Already in your notebook</div>`;
-    return place(d, sel.rect);
-  }
-  const plain = S.learn.passages[S.learn.pi].map(x => typeof x === 'string' ? x : x.shown).join('');
-  let j;
-  try { j = parseAI(await askAI('entry', sel.text + ', ' + sentenceAround(plain, sel.text), S.entries)); }
-  catch (e) { d.innerHTML = `<b>${esc(sel.text)}</b><span class="n">${esc(e.message)}</span>`; return place(d, sel.rect); }
-  if (d !== document.querySelector('.peek')) return;   // the reader moved on while we were waiting
-  d.innerHTML = `<b>${esc(j.phrase)}${spk(j.phrase)}</b>${esc(j.meaning)}
-    ${j.note ? `<div class="n">${esc(j.note)}</div>` : ''}
-    <button class="btn q act">Add to notebook</button>`;
-  place(d, sel.rect);
-  d.querySelector('.act').onclick = async () => {
-    const btn = d.querySelector('.act'); btn.disabled = true; btn.textContent = 'Adding…';
-    appendEntry(S.entries, entryDraft(j));
-    await save();
-    btn.textContent = 'Added';
-  };
-}
-
-async function translatePassage() {
-  const L = S.learn;
-  const completion = L.toggleTranslation(text => askAI('translate', text));
-  render();
-  await completion;
-  if (S.learn === L && S.view === 'learn') render();
-}
-function learnClick(t, b) {
-  const L = S.learn;
-  if (t.closest('.peek')) return;                       // the bubble runs its own handlers
-  if (b?.id === 'ldone' || b?.id === 'ldone2') { S.learn = null; killPops(); S.view = 'ledger'; return render(); }
-  if (b?.id === 'ltest') { killPops(); return startQuiz(L.words); }   // S.learn must outlive this: startQuiz re-renders before it switches view
-  if (L.phase === 'cards') {
-    if (b?.id === 'lprev') return stepCard(-1);
-    if (b?.id === 'lnextc') return stepCard(1);
-    if (b?.id === 'lshow' || t.closest('.lcard')) { return revealCard(); }
-    return;
-  }
-  if (L.phase !== 'story') return;
-  if (b?.id === 'lnext') { killPops(); return nextPassage(); }
-  if (b?.id === 'ltrans') { killPops(); return translatePassage(); }
-  const w = t.closest('.tw');
-  if (!w) return killPops();
-  peek(w, L.passages[L.pi][+w.dataset.k].entry);
-}
+const study = createStudyScreen({
+  entries: () => S.entries, configs: { quiz: S.quizCfg, learn: S.learnCfg }, persist: preferences.persist,
+  ask: askAI, configured: () => ai.status.configured, save, render, view: () => S.view,
+  navigate(next) { S.view = next; entryEditor.edit(null); render(); },
+});
 
 // ---------- settings ----------
 function promptFields(name) {
@@ -413,17 +289,18 @@ function download(name, text, type) {
 
 // ---------- render + events ----------
 function render() {
+  study.sync(S.view);
   const editor = $('.prompt-editor');
   if (editor) promptOpen = editor.open;
   const onboarding = S.view === 'welcome' || S.view === 'connect';
   $('#app').className = onboarding ? 'welcome-screen' : FULL() ? 'quiz' : S.side ? '' : 'nosb';
   $('#side').hidden = FULL() || onboarding;
   $('#side').innerHTML = sideHTML();
-  $('#main').innerHTML = S.view === 'welcome' ? welcomeHTML() : S.view === 'connect' ? connectionHTML(S.settings, providerConfig, ai.status, true) : S.view === 'quiz' ? quizHTML(S.quiz) : S.view === 'learn' ? learnHTML(S.learn, studyLabel(S.learnCfg), S.busy) : S.view === 'settings' ? settingsHTML()
-    : S.view === 'setup' || S.view === 'lsetup' ? setupHTML(S.view === 'lsetup', S.view === 'lsetup' ? S.learnCfg : S.quizCfg, S.entries, { busy: S.busy, configured: ai.status.configured, expand: expandBtn() }) : ledgerHTML();
+  $('#main').innerHTML = S.view === 'welcome' ? welcomeHTML() : S.view === 'connect' ? connectionHTML(S.settings, providerConfig, ai.status, true) : S.view === 'settings' ? settingsHTML()
+    : (FULL() || S.view === 'setup' || S.view === 'lsetup') ? study.html(S.view, expandBtn()) : ledgerHTML();
   renderSaveStatus(); paintConnection(S.settings, providerConfig, ai.status);
   if (S.view === 'ledger') { const c = $('#count'); if (c) c.textContent = visible().length + ' shown'; if (!entryEditor.hasDraft && innerWidth > 700) $('#add')?.focus(); }
-  if (S.view === 'quiz' && S.quiz.finished) $('#qdone')?.focus();
+  if (S.view === 'quiz' && study.finishedQuiz) $('#qdone')?.focus();
   placeThumbs(); updateChatTarget();
 }
 function markSelection() {
@@ -465,7 +342,7 @@ $('#side').addEventListener('click', async ev => {
 });
 $('#main').addEventListener('click', async ev => {
   const t = ev.target, b = t.closest('button');
-  if (S.view === 'learn') return learnClick(t, b);
+  if (study.click(t, b)) return;
   if (b?.id === 'start-samples' || b?.id === 'start-empty') {
     if (b.id === 'start-samples') {
       for (const word of starters) appendEntry(S.entries, entryDraft(word));
@@ -479,15 +356,6 @@ $('#main').addEventListener('click', async ev => {
   if (b?.id === 'reconnect') return recheck(true);
   if (b?.id === 'expand') { S.side = true; preferences.persist('side', true); return render(); }
   if (t.closest('.seg')) return;
-  if (b?.id === 'qstart') return startQuiz();
-  if (b?.id === 'lstart') return startLearn();
-  if ((S.view === 'setup' || S.view === 'lsetup') && b?.dataset.f) {
-    const learn = S.view === 'lsetup', c = learn ? S.learnCfg : S.quizCfg, f = b.dataset.f;
-    if (f === 'all') { c.cats = []; c.flag = false; c.due = false; c.star = false; }
-    else if (f === 'cat') c.cats = c.cats.includes(b.dataset.c) ? c.cats.filter(x => x !== b.dataset.c) : [...c.cats, b.dataset.c];
-    else c[f] = !c[f];
-    preferences.persist(learn ? 'learnCfg' : 'quizCfg', c); return render();
-  }
   const th = t.closest('th[data-sort]');
   if (th) { const k = th.dataset.sort; S.sortDir = S.sortKey === k ? (S.sortDir === 'asc' ? 'desc' : 'asc') : (k === 'use' ? 'desc' : 'asc'); S.sortKey = k; const sel = $('#sort'); if (sel) sel.value = ['phrase', 'use'].includes(k) ? k : 'new'; return rerender(); }
   const rv = t.closest('#review');
@@ -506,11 +374,6 @@ $('#main').addEventListener('click', async ev => {
   // select in place: re-rendering here would swallow the double-click that opens the editor
   if (row) { S.sel = +row.dataset.id; markSelection(); return; }
   if (S.view === 'ledger' && S.sel && !t.closest('.form') && !t.closest('#review')) { S.sel = null; markSelection(); }
-  if (S.view === 'quiz') {
-    if (b?.classList.contains('choice')) return answer(+b.dataset.i);
-    if (b?.id === 'qnext') { nextQ(); return render(); }
-    if (b?.id === 'qdone' || b?.id === 'qback') { S.quiz = null; S.view = 'ledger'; await save(); return render(); }
-  }
   if (S.view === 'settings' && b) {
     if (b.dataset.accent) { S.settings.accent = b.dataset.accent; saveSettings(); refreshTheme(); return render(); }
     if (b.dataset.hl) { S.settings.hl = b.dataset.hl; saveSettings(); refreshTheme(); return render(); }
@@ -572,7 +435,7 @@ $('#main').addEventListener('change', async ev => {
   if (t.id === 'showex') { S.showEx = t.checked; preferences.persist('showEx', t.checked); rerender(); }
   if (t.id === 'sort') { S.sortKey = t.value; S.sortDir = t.value === 'phrase' ? 'asc' : 'desc'; rerender(); }
   if (t.id === 'loadjson' && t.files[0]) {
-    if (notebookStore.status !== 'saved' || entryEditor.busy || S.busy) { t.value = ''; return alert('Wait for the current changes to finish saving before importing.'); }
+    if (notebookStore.status !== 'saved' || entryEditor.busy || study.busy) { t.value = ''; return alert('Wait for the current changes to finish saving before importing.'); }
     let entries, prefs;
     try {
       const data = JSON.parse(await t.files[0].text());
@@ -596,36 +459,10 @@ $('#main').addEventListener('change', async ev => {
     S.view = firstImport ? 'connect' : 'ledger'; render();
   }
 });
-document.addEventListener('mouseup', () => {
-  if (S.view !== 'learn' || S.learn?.phase !== 'story') return;
-  setTimeout(() => { const sel = selectionInProse(); if (sel) translateSelection(sel); }, 0);   // let the browser settle the selection first
-});
 document.addEventListener('keydown', ev => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName);
   if (chat.handleKey(ev)) return;
-  if (S.view === 'quiz') {
-    if (ev.key >= '1' && ev.key <= '4') return answer(+ev.key - 1);
-    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (S.quiz.finished) $('#qdone').click(); else if (S.quiz.answered !== null) { nextQ(); render(); } return; }
-    if (ev.key === 'Escape') return $('#qdone').click();
-    return;
-  }
-  if (S.view === 'learn') {
-    const L = S.learn;
-    if (ev.key === 'Escape') { S.learn = null; killPops(); S.view = 'ledger'; return render(); }
-    if (L.phase === 'story') {
-      if (ev.key === ' ') { ev.preventDefault(); return translatePassage(); }
-      return;
-    }
-    if (L.phase !== 'cards') return;
-    if (ev.key === 'ArrowLeft') { ev.preventDefault(); return stepCard(-1); }
-    if (ev.key === 'ArrowRight') { ev.preventDefault(); return stepCard(1); }
-    if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); return revealCard(); }
-    return;
-  }
-  if (S.view === 'setup' || S.view === 'lsetup') {
-    if (ev.key === 'Enter') { ev.preventDefault(); return S.view === 'lsetup' ? startLearn() : startQuiz(); }
-    if (ev.key === 'Escape') { S.view = 'ledger'; return render(); }
-  }
+  if (study.handleKey(ev)) return;
   if (typing) {
     if (ev.key === 'Escape' && ev.target.id === 'q') { S.q = ''; ev.target.value = ''; rerender(); ev.target.blur(); }
     else if (ev.key === 'Escape' && (entryEditor.hasDraft)) { entryEditor.cancel(); render(); }

@@ -1,6 +1,7 @@
 {
   "name": "wordy-development",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "test": "node test.cjs && node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.cjs",

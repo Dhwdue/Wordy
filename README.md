@@ -30,4 +30,4 @@ AI features send the words they need to the provider you choose. When you add a 
 
 To keep a spare copy or move to another Mac, use **Settings → Backup JSON**. Open Wordy on the other Mac and choose that backup.
 
-[Building Wordy from source](docs/development.md)
+[Building Wordy from source](docs/development.md) · [MIT License](LICENSE)

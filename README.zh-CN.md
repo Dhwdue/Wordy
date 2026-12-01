@@ -32,4 +32,4 @@
 
 想留个备份或换一台 Mac，点 **Settings → Backup JSON**。在另一台 Mac 上打开 Wordy，选择刚才保存的备份就行。
 
-[从源码构建 Wordy](docs/development.md)
+[从源码构建 Wordy](docs/development.md) · [MIT 许可证](LICENSE)

@@ -24,15 +24,11 @@ var Vocab = (() => {
     CATS: () => CATS,
     MAX_REVIEW_COUNT: () => MAX_REVIEW_COUNT,
     addDays: () => addDays,
-    appendEntry: () => appendEntry,
     blankOut: () => blankOut,
     drawReview: () => drawReview,
-    duplicateForDraft: () => duplicateForDraft,
-    entryDraft: () => entryDraft,
     findDup: () => findDup,
     fromCSV: () => fromCSV,
     grade: () => grade,
-    hasStudyScope: () => hasStudyScope,
     isDue: () => isDue,
     label: () => label,
     makePrompt: () => makePrompt,
@@ -40,7 +36,6 @@ var Vocab = (() => {
     matchPhrase: () => matchPhrase,
     mergeSentence: () => mergeSentence,
     newEntry: () => newEntry,
-    nextEntryId: () => nextEntryId,
     notebookPreferences: () => notebookPreferences,
     parseAI: () => parseAI,
     parseCSV: () => parseCSV,
@@ -53,12 +48,9 @@ var Vocab = (() => {
     reviewCount: () => reviewCount,
     shuffle: () => shuffle,
     starters: () => starters,
-    studyDefaults: () => studyDefaults,
     toCSV: () => toCSV,
     toMarkdown: () => toMarkdown,
-    today: () => today,
-    uniqueCsvEntries: () => uniqueCsvEntries,
-    usageRank: () => usageRank
+    today: () => today
   });
 
   // modules/notebook.mjs
@@ -142,16 +134,8 @@ var Vocab = (() => {
       srs: newSchedule()
     };
   }
-  function appendEntry(entries, draft) {
-    draft.id = nextEntryId(entries);
-    entries.push(draft);
-    return draft;
-  }
   function newEntry(j, entries, day = today()) {
     return { id: nextEntryId(entries), ...entryDraft(j, day) };
-  }
-  function duplicateForDraft(result, entries) {
-    return result.duplicate_of && findDup(result.duplicate_of, entries) || findDup(result.phrase, entries);
   }
   function usageRank(raw) {
     return Math.min(5, Math.max(1, parseInt(raw, 10) || 3));
@@ -496,15 +480,6 @@ var Vocab = (() => {
       out.push({ id: nextId++, ...entry });
     }
     return { entries: out, lines: [] };
-  }
-  function uniqueCsvEntries(incoming, existing) {
-    const known = new Set(existing.map((e) => e.phrase.toLowerCase()));
-    return incoming.filter((entry) => {
-      const phrase = entry.phrase.toLowerCase();
-      if (known.has(phrase)) return false;
-      known.add(phrase);
-      return true;
-    });
   }
 
   // modules/prompts.mjs

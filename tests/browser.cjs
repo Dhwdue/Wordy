@@ -117,6 +117,7 @@ async function run() {
     await page.reload();
     await page.locator('#review .s').waitFor();
     assert.deepEqual(JSON.parse(await fs.readFile(notebook, 'utf8')).entries, backup.entries);
+    await require('./browser-chat.cjs')(page);
     assert.deepEqual(errors, []);
     console.log('Browser workflows passed');
   } finally {

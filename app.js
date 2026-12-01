@@ -7,6 +7,8 @@ import { CATS, starters, label, readNotebook, entryDraft, appendEntry, duplicate
 import { hasStudyScope, isDue, shuffle, MAX_REVIEW_COUNT, reviewCount, drawReview, pickSession, poolSize } from './modules/study.mjs';
 import { prompts, makePrompt, parseStory, parseQuiz, parseAI } from './modules/prompts.mjs';
 import { toMarkdown, toCSV, fromCSV, uniqueCsvEntries } from './modules/exchange.mjs';
+import { createExpressionChat } from './modules/expression-chat.mjs';
+import { spk, bindSpeech } from './modules/speech.mjs';
 import { createBrowserPreferences } from './modules/browser-preferences.mjs';
 import { createNotebookStore } from './modules/notebook-store.mjs';
 import { createProviderConfig } from './modules/provider-config.mjs';
@@ -53,7 +55,7 @@ bindSegments((kind, v) => {
       provider = providerConfig.isOpenAI(S.settings.provider) ? S.settings.provider : S.settings.openAIMethod || 'bridge';
     }
     if (ai.configure('provider', provider)) {
-      closeChat(); render();
+      chat.close(); render();
       if (provider === 'bridge') void checkBridge();
     }
   }
@@ -163,116 +165,27 @@ async function regen(form, which, btn) {
   btn.disabled = false; btn.textContent = '↻';
 }
 
-// ---------- ask AI about an entry ----------
-// --- say it, in a US voice ---
-let usVoice;
-function speak(text) {
-  if (!text || !window.speechSynthesis) return;
-  if (usVoice === undefined) {
-    const vs = speechSynthesis.getVoices().filter(v => /en[-_]US/i.test(v.lang));
-    usVoice = vs.find(v => /Samantha|Ava|Allison|Alex|Google US/i.test(v.name)) || vs[0] || null;
+bindSpeech(document);
+const chat = createExpressionChat({
+  lookup: id => S.entries.find(e => e.id === id),
+  configured: () => ai.status.configured,
+  respond: (entry, messages) => askAI('chat', entry, messages),
+  suggestions: () => shuffle(makePrompt('suggestions', S.settings.prompts).split('\n').map(q => q.trim()).filter(Boolean)).slice(0, 3),
+  position: (key, initial) => S[key] ||= initial,
+  persistPosition: preferences.persist,
+});
+
+function updateChatTarget() {
+  if (S.view === 'quiz' && S.quiz) {
+    chat.setTarget(S.quiz.finished ? null : S.quiz.q?.entry, S.quiz.answered !== null);
+  } else if (S.view === 'learn' && S.learn) {
+    chat.setTarget(S.learn.phase === 'cards' ? S.learn.words[S.learn.ci] : null, true);
+  } else {
+    const id = S.editing || S.sel;
+    const entry = id ? S.entries.find(e => e.id === id) : null;
+    chat.setTarget(entry, !['settings', 'setup', 'lsetup'].includes(S.view));
   }
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(String(text));
-  u.lang = 'en-US'; u.rate = 0.95; if (usVoice) u.voice = usVoice;
-  speechSynthesis.speak(u);
 }
-if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { usVoice = undefined; };
-const SPKICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19.5 5.5a9 9 0 0 1 0 13"/></svg>';
-const spk = text => `<span class="spk" role="button" tabindex="-1" data-say="${esc(text)}" title="Say it">${SPKICON}</span>`;
-const CHATICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-4-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z"/></svg>';
-// the phrase the floating button is about, wherever you are
-function contextEntry() {
-  if (S.view === 'quiz' && S.quiz) return S.quiz.finished ? null : S.quiz.q?.entry;
-  if (S.view === 'learn' && S.learn) return S.learn.phase === 'cards' ? S.learn.words[S.learn.ci] : null;
-  if (S.editing) return S.entries.find(e => e.id === S.editing);
-  if (S.sel) return S.entries.find(e => e.id === S.sel);
-  return null;   // nothing picked, nothing to ask about
-}
-function fabVisible() {
-  if (!ai.status.configured) return false;
-  if (S.view === 'settings' || S.view === 'setup' || S.view === 'lsetup') return false;   // nothing to ask about there
-  if (S.view === 'quiz') return !!S.quiz && !S.quiz.finished && S.quiz.answered !== null;  // only once the answer is shown
-  return !!contextEntry();
-}
-function openChat(id) {
-  if (!ai.status.configured) return;
-  const e = S.entries.find(x => x.id === id); if (!e) return;
-  if (!S.chat || S.chat.entry !== e) S.chat = { entry: e, msgs: [], busy: false };
-  renderChat(); $('#chat textarea')?.focus();
-}
-function closeChat() { $('#chat').hidden = true; S.chat = null; }
-// defaults are worked out on first use: at script time the window may not have a size yet
-const fabHome = () => (S.fabPos ||= { x: innerWidth - 74, y: innerHeight - 78 });
-const chatHome = () => (S.chatPos ||= { x: Math.max(20, innerWidth - 410), y: 90 });
-function placeFloat(el, pos, w, h) {
-  const x = Math.max(8, Math.min(innerWidth - w - 8, pos.x)), y = Math.max(8, Math.min(innerHeight - h - 8, pos.y));
-  el.style.left = x + 'px'; el.style.top = y + 'px';
-}
-function renderChat() {
-  const c = S.chat, el = $('#chat'); if (!c) { el.hidden = true; return; }
-  const e = c.entry;
-  el.hidden = false;
-  el.innerHTML = `<div class="ch"><div><b>${esc(e.phrase)}</b><div class="m">${esc(e.meaning)}</div></div><button class="ic" id="chatx" title="Close (Esc)">✕</button></div>
-    <div class="msgs">${c.msgs.length ? c.msgs.map(m => `<div class="${m.role === 'user' ? 'u' : 'a'}">${esc(m.text)}</div>`).join('')
-      : '<div class="muted" style="font-size:13px">Ask how to use this expression, or choose a question below.</div>'}${c.busy ? '<div class="a muted">…</div>' : ''}</div>
-    <div class="foot"><div class="sug">${shuffle(makePrompt('suggestions', S.settings.prompts).split('\n').map(q => q.trim()).filter(Boolean)).slice(0, 3).map(q => `<button data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
-      <div class="in"><textarea class="field" rows="1" aria-label="Question about this expression" placeholder="Ask a question…" ${c.busy ? 'disabled' : ''}></textarea><button class="btn" id="chatsend" ${c.busy ? 'disabled' : ''}>Send</button></div></div>`;
-  placeFloat(el, chatHome(), el.offsetWidth, el.offsetHeight);
-  const m = el.querySelector('.msgs'); m.scrollTop = m.scrollHeight;
-}
-function renderFab() {
-  const el = $('#fab'), on = fabVisible();
-  el.hidden = !on; if (!on) return;
-  el.innerHTML = CHATICON;
-  placeFloat(el, fabHome(), 46, 46);
-}
-async function chatSend(text) {
-  const c = S.chat; text = (text || '').trim(); if (!c || !text || c.busy) return;
-  c.msgs.push({ role: 'user', text }); c.busy = true; renderChat();
-  try { c.msgs.push({ role: 'assistant', text: (await askAI('chat', c.entry, c.msgs)).trim() }); }
-  catch (err) { c.msgs.push({ role: 'assistant', text: 'Error: ' + err.message }); }
-  c.busy = false; renderChat(); $('#chat textarea')?.focus();
-}
-$('#chat').addEventListener('click', ev => {
-  const b = ev.target.closest('button'); if (!b) return;
-  if (b.id === 'chatx') return closeChat();
-  if (b.id === 'chatsend') return chatSend($('#chat textarea').value);
-  if (b.dataset.q) return chatSend(b.dataset.q);
-});
-$('#chat').addEventListener('keydown', ev => {
-  if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); chatSend(ev.target.value); }
-  if (ev.key === 'Escape') closeChat();
-  ev.stopPropagation();
-});
-// drag the button and the window anywhere; both remember where you left them
-let fdrag = null;
-document.addEventListener('pointerdown', ev => {
-  const fab = ev.target.closest('#fab'), head = ev.target.closest('#chat .ch');
-  if (!fab && !head) return;
-  if (head && ev.target.closest('button')) return;
-  const el = fab || $('#chat'), pos = fab ? fabHome() : chatHome();
-  fdrag = { el, pos, key: fab ? 'fabPos' : 'chatPos', x0: ev.clientX, y0: ev.clientY, ox: pos.x, oy: pos.y, moved: false };
-  if (!fab) el.classList.add('drag');
-});
-document.addEventListener('pointermove', ev => {
-  if (!fdrag) return;
-  const dx = ev.clientX - fdrag.x0, dy = ev.clientY - fdrag.y0;
-  if (!fdrag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
-  fdrag.moved = true;
-  fdrag.pos.x = fdrag.ox + dx; fdrag.pos.y = fdrag.oy + dy;
-  placeFloat(fdrag.el, fdrag.pos, fdrag.el.offsetWidth, fdrag.el.offsetHeight);
-});
-document.addEventListener('pointerup', () => {
-  if (!fdrag) return; const d = fdrag; fdrag = null; d.el.classList.remove('drag');
-  if (d.moved) preferences.persist(d.key, d.pos);
-  else if (d.el.id === 'fab') { const e = contextEntry(); if (e) openChat(e.id); }
-});
-$('#main').addEventListener('contextmenu', ev => {
-  const row = ev.target.closest('tr.row') || ev.target.closest('tr[data-ask]'), rv = ev.target.closest('#review');
-  const id = row ? +(row.dataset.id || row.dataset.ask) : rv ? +rv.dataset.id : 0;
-  if (id) { ev.preventDefault(); openChat(id); }
-});
 
 // ---------- ledger ----------
 function visible() {
@@ -552,12 +465,10 @@ function place(el, rect) {
   el.style.left = Math.max(12, Math.min(rect.left + scrollX, innerWidth - el.offsetWidth - 12)) + 'px';
   el.style.top = (rect.bottom + scrollY + 190 > innerHeight + scrollY ? rect.top + scrollY - el.offsetHeight - 8 : rect.bottom + scrollY + 8) + 'px';
 }
-// bubbles sit on document.body, out of #main's reach, so they carry their own speaker handler
 function popup(html, rect) {
   const d = document.createElement('div');
   d.className = 'peek';
   d.innerHTML = html;
-  d.addEventListener('click', ev => { const say = ev.target.closest('[data-say]'); if (say) { ev.stopPropagation(); speak(say.dataset.say); } });
   document.body.appendChild(d); place(d, rect);
   return d;
 }
@@ -734,11 +645,11 @@ function render() {
   renderSaveStatus(); paintConnection(S.settings, providerConfig, ai.status);
   if (S.view === 'ledger') { const c = $('#count'); if (c) c.textContent = visible().length + ' shown'; if (!S.pending && !S.editing && innerWidth > 700) $('#add')?.focus(); }
   if (S.view === 'quiz' && S.quiz.finished) $('#qdone')?.focus();
-  placeThumbs(); renderFab();
+  placeThumbs(); updateChatTarget();
 }
 function markSelection() {
   document.querySelectorAll('#rows tr.row').forEach(r => r.classList.toggle('sel', +r.dataset.id === S.sel));
-  renderFab();
+  updateChatTarget();
 }
 function rerender() { const r = $('#rows'); if (r) { r.innerHTML = rowsHTML(); $('#count').textContent = visible().length + ' shown'; placeThumbs(); } }
 
@@ -775,7 +686,6 @@ $('#side').addEventListener('click', async ev => {
 });
 $('#main').addEventListener('click', async ev => {
   const t = ev.target, b = t.closest('button');
-  const say = t.closest('[data-say]'); if (say) { ev.stopPropagation(); return speak(say.dataset.say); }
   if (S.view === 'learn') return learnClick(t, b);
   if (b?.id === 'start-samples' || b?.id === 'start-empty') {
     if (b.id === 'start-samples') {
@@ -799,7 +709,7 @@ $('#main').addEventListener('click', async ev => {
     const mode = form.dataset.mode, isNew = mode === 'new', isBulk = mode === 'bulk';
     const qit = isBulk ? S.bulkQ[+form.dataset.qi] : null;
     const e = isBulk ? qit.entry : isNew ? S.pending.entry : S.entries.find(x => x.id === S.editing);
-    if (b.dataset.a === 'ask') return openChat(e.id);
+    if (b.dataset.a === 'ask') return chat.open(e.id);
     if (b.dataset.a === 'cancel' && isBulk) { qit.open = false; qit.status = 'skipped'; return render(); }
     if (b.dataset.a === 'save') {
       const updated = readForm(form, { ...e });
@@ -848,7 +758,7 @@ $('#main').addEventListener('click', async ev => {
     return;
   }
   if (b?.dataset.star) { const e = S.entries.find(x => x.id === +b.dataset.star); if (e) { e.star = !e.star; await save(); render(); } return; }
-  const ask = t.closest('tr[data-ask]'); if (ask) return openChat(+ask.dataset.ask);
+  const ask = t.closest('tr[data-ask]'); if (ask) return chat.open(+ask.dataset.ask);
   const row = t.closest('tr.row');
   // select in place: re-rendering here would swallow the double-click that opens the editor
   if (row) { S.sel = +row.dataset.id; markSelection(); return; }
@@ -942,7 +852,7 @@ $('#main').addEventListener('change', async ev => {
       refreshTheme();
     }
     preferences.markStarted(firstImport);
-    S.pending = null; S.editing = null; S.sel = null; S.q = ''; S.scope = { kind: 'all' }; S.bulkQ = []; closeChat();
+    S.pending = null; S.editing = null; S.sel = null; S.q = ''; S.scope = { kind: 'all' }; S.bulkQ = []; chat.close();
     S.view = firstImport ? 'connect' : 'ledger'; render();
   }
 });
@@ -952,12 +862,7 @@ document.addEventListener('mouseup', () => {
 });
 document.addEventListener('keydown', ev => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName);
-  if ((ev.metaKey || ev.ctrlKey) && (ev.key === 'i' || ev.key === 'I')) {   // ⌘I asks about whatever is in front of you
-    const e = contextEntry(); if (e) { ev.preventDefault(); openChat(e.id); }
-    return;
-  }
-  if (typing && ev.target.closest('#chat')) return;
-  if (ev.key === 'Escape' && S.chat) return closeChat();
+  if (chat.handleKey(ev)) return;
   if (S.view === 'quiz') {
     if (ev.key >= '1' && ev.key <= '4') return answer(+ev.key - 1);
     if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (S.quiz.finished) $('#qdone').click(); else if (S.quiz.answered !== null) { nextQ(); render(); } return; }

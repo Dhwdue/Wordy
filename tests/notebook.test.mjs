@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { appendEntry, duplicateForDraft, entryDraft } from '../modules/notebook.mjs';
+import { fromCSV, uniqueCsvEntries } from '../modules/exchange.mjs';
+import { matchPhrase } from '../modules/phrases.mjs';
+
+test('drafts allocate IDs at admission; a model alias wins over its proposed spelling', () => {
+  const existing = [{ id: 9, phrase: 'first' }];
+  const second = entryDraft({ phrase: 'second', meaning: '2' });
+  const third = entryDraft({ phrase: 'third', meaning: '3' });
+  assert.equal(appendEntry(existing, third).id, 10);
+  assert.equal(appendEntry(existing, second).id, 11);
+  assert.equal(duplicateForDraft({ phrase: 'second', duplicate_of: 'FIRST' }, existing).id, 9);
+});
+test('CSV reserves IDs before filtering and retains its distinct import semantics', () => {
+  const existing = [{ id: 17, phrase: 'Used' }];
+  const imported = fromCSV('phrase,meaning,hits\nused,a,4\nNew,b,3\nNEW,c,2', existing).entries;
+  const [entry] = uniqueCsvEntries(imported, existing);
+  assert.deepEqual(imported.map(e => e.id), [18, 19, 20]);
+  assert.equal(entry.id, 19);
+  assert.deepEqual(entry.srs, { interval: 0, due: null, misses: 0, hits: 3 });
+  assert.deepEqual(matchPhrase('The constructor builds it.', 'constructor'), [4, 15]);
+});

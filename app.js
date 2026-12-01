@@ -2,10 +2,10 @@ import { $, esc, dots, GEAR, CHEV, bold, segHTML, placeThumbs, bindSegments } fr
 import { ACCENTS, HLS, applyTheme } from './modules/theme.mjs';
 import { codex } from './modules/runtime-defaults.mjs';
 import { portablePreferences } from './modules/portable-preferences.mjs';
-import { CATS, starters, label, readNotebook, newEntry, mergeSentence, findDup } from './modules/notebook.mjs';
+import { CATS, starters, label, readNotebook, entryDraft, appendEntry, duplicateForDraft, mergeSentence, findDup } from './modules/notebook.mjs';
 import { grade, isDue, shuffle, MAX_REVIEW_COUNT, reviewCount, drawReview, pickSession, poolSize, makeQuestion } from './modules/study.mjs';
 import { prompts, makePrompt, parseStory, parseQuiz, parseAI } from './modules/prompts.mjs';
-import { toMarkdown, toCSV, fromCSV } from './modules/exchange.mjs';
+import { toMarkdown, toCSV, fromCSV, uniqueCsvEntries } from './modules/exchange.mjs';
 import { createBrowserPreferences } from './modules/browser-preferences.mjs';
 import { createNotebookStore } from './modules/notebook-store.mjs';
 import { createProviderConfig } from './modules/provider-config.mjs';
@@ -91,8 +91,8 @@ async function add(manual = false) {
   S.busy = true; S.err = ''; render();
   try {
     const j = parseAI(await askAI('entry', t, S.entries));
-    const dup = (j.duplicate_of && findDup(j.duplicate_of, S.entries)) || findDup(j.phrase, S.entries);
-    S.pending = { entry: newEntry(j, S.entries), typed: t, sentence: j.user_sentence, dup };
+    const dup = duplicateForDraft(j, S.entries);
+    S.pending = { entry: entryDraft(j), typed: t, sentence: j.user_sentence, dup };
     S.editing = null;
   } catch (e) { S.err = e.message; }
   S.draft = S.pending ? '' : t;
@@ -107,15 +107,15 @@ async function bulkAdd(lines) {
     S.bulkMsg = `${S.bulkDone + 1} / ${lines.length} · ${line}`; render();
     try {
       const j = parseAI(await askAI('entry', line, S.entries));
-      const dup = (j.duplicate_of && findDup(j.duplicate_of, S.entries)) || findDup(j.phrase, S.entries);
-      if (dup) S.bulkQ.push({ line, status: 'dup', dup, j, entry: newEntry(j, S.entries) });
-      else { const e = newEntry(j, S.entries); S.entries.push(e); await save(); S.bulkQ.push({ line, status: 'added', entry: e }); }
+      const dup = duplicateForDraft(j, S.entries);
+      if (dup) S.bulkQ.push({ line, status: 'dup', dup, j, entry: entryDraft(j) });
+      else { const e = appendEntry(S.entries, entryDraft(j)); await save(); S.bulkQ.push({ line, status: 'added', entry: e }); }
     } catch (err) { S.bulkQ.push({ line, status: 'fail', error: err.message }); }
     S.bulkDone++;
   }
   S.bulk = false; S.bulkMsg = ''; render();
 }
-const blankEntry = phrase => newEntry({ phrase, meaning: '', category: 'spoken', use: 3, note: '', example: '', example2: '' }, S.entries);
+const blankEntry = phrase => entryDraft({ phrase, meaning: '', category: 'spoken', use: 3, note: '', example: '', example2: '' });
 // re-ask about one queued line, using whatever is in the phrase box now
 async function bulkRetry(i, form) {
   const it = S.bulkQ[i]; if (!it || S.bulk) return;
@@ -123,8 +123,8 @@ async function bulkRetry(i, form) {
   it.busy = true; render();
   try {
     const j = parseAI(await askAI('entry', typed || it.line, S.entries));
-    it.entry = newEntry(j, S.entries); it.j = j; it.error = null; it.status = 'fail'; it.open = true;
-    const dup = (j.duplicate_of && findDup(j.duplicate_of, S.entries)) || findDup(j.phrase, S.entries);
+    it.entry = entryDraft(j); it.j = j; it.error = null; it.status = 'fail'; it.open = true;
+    const dup = duplicateForDraft(j, S.entries);
     if (dup) { it.status = 'dup'; it.dup = dup; it.open = false; }
   } catch (err) { it.error = err.message; }
   it.busy = false; render();
@@ -148,12 +148,7 @@ function bulkRows() {
 async function importCSV(text) {
   const r = fromCSV(text, S.entries);
   if (r.entries.length) {
-    const known = new Set(S.entries.map(e => e.phrase.toLowerCase()));
-    const fresh = r.entries.filter(e => {
-      const k = e.phrase.toLowerCase();
-      if (known.has(k)) return false;
-      known.add(k); return true;
-    });
+    const fresh = uniqueCsvEntries(r.entries, S.entries);
     if (!confirm(`Add ${fresh.length} entries from this CSV (${r.entries.length - fresh.length} already in the list)?`)) return;
     S.entries.push(...fresh); await save(); S.bulkMsg = `Added ${fresh.length} from CSV.`; return render();
   }
@@ -629,7 +624,7 @@ async function translateSelection(sel) {
   place(d, sel.rect);
   d.querySelector('.act').onclick = async () => {
     const btn = d.querySelector('.act'); btn.disabled = true; btn.textContent = 'Adding…';
-    S.entries.push(newEntry(j, S.entries));
+    appendEntry(S.entries, entryDraft(j));
     await save();
     btn.textContent = 'Added';
   };
@@ -812,7 +807,7 @@ $('#main').addEventListener('click', async ev => {
   if (S.view === 'learn') return learnClick(t, b);
   if (b?.id === 'start-samples' || b?.id === 'start-empty') {
     if (b.id === 'start-samples') {
-      for (const word of starters) S.entries.push(newEntry(word, S.entries));
+      for (const word of starters) appendEntry(S.entries, entryDraft(word));
     }
     S.view = 'connect'; preferences.markStarted(true); render();
     return save();
@@ -838,7 +833,7 @@ $('#main').addEventListener('click', async ev => {
       const updated = readForm(form, { ...e });
       if (!updated.phrase || !updated.meaning) return alert('Enter a phrase and a meaning before saving.');
       Object.assign(e, updated);
-      if (isNew || isBulk) { e.id = S.entries.reduce((max, entry) => Math.max(max, entry.id), 0) + 1; S.entries.push(e); }
+      if (isNew || isBulk) appendEntry(S.entries, e);
       await save();
       if (isBulk) { qit.open = false; qit.status = 'added'; return render(); }
     }

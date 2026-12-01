@@ -13,7 +13,7 @@ const OPTIONAL = new Set(['the', 'a', 'an', 'your', 'his', 'her', 'their', 'my',
 const WORD = /[A-Za-z0-9'\u2019-]+/g;
 function sameWord(p, w) {
   if (p === w) return true;
-  if (IRREG[p] && IRREG[p].includes(w)) return true;
+  if (Object.hasOwn(IRREG, p) && IRREG[p].includes(w)) return true;
   const cut = p.replace(/e$/, ''), dbl = p + p.slice(-1);
   return [p + 's', p + 'es', p + 'd', p + 'ed', p + 'ing', cut + 'ed', cut + 'es', cut + 'ing', dbl + 'ed', dbl + 'ing',
     p.replace(/y$/, 'ies'), p.replace(/y$/, 'ied')].includes(w);

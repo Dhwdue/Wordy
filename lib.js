@@ -24,11 +24,15 @@ var Vocab = (() => {
     CATS: () => CATS,
     MAX_REVIEW_COUNT: () => MAX_REVIEW_COUNT,
     addDays: () => addDays,
+    appendEntry: () => appendEntry,
     blankOut: () => blankOut,
     drawReview: () => drawReview,
+    duplicateForDraft: () => duplicateForDraft,
+    entryDraft: () => entryDraft,
     findDup: () => findDup,
     fromCSV: () => fromCSV,
     grade: () => grade,
+    hasStudyScope: () => hasStudyScope,
     isDue: () => isDue,
     label: () => label,
     makePrompt: () => makePrompt,
@@ -36,6 +40,7 @@ var Vocab = (() => {
     matchPhrase: () => matchPhrase,
     mergeSentence: () => mergeSentence,
     newEntry: () => newEntry,
+    nextEntryId: () => nextEntryId,
     notebookPreferences: () => notebookPreferences,
     parseAI: () => parseAI,
     parseCSV: () => parseCSV,
@@ -48,9 +53,12 @@ var Vocab = (() => {
     reviewCount: () => reviewCount,
     shuffle: () => shuffle,
     starters: () => starters,
+    studyDefaults: () => studyDefaults,
     toCSV: () => toCSV,
     toMarkdown: () => toMarkdown,
-    today: () => today
+    today: () => today,
+    uniqueCsvEntries: () => uniqueCsvEntries,
+    usageRank: () => usageRank
   });
 
   // modules/notebook.mjs
@@ -108,14 +116,19 @@ var Vocab = (() => {
       if (!CATS.some((c) => c.key === entry.category) || !Number.isInteger(entry.use) || entry.use < 1 || entry.use > 5) invalid();
       if (e.srs != null && (typeof e.srs !== "object" || Array.isArray(e.srs))) invalid();
       for (const field of ["star", "flag"]) if (entry[field] != null && typeof entry[field] !== "boolean") invalid();
-      entry.srs = { interval: 0, hits: 0, misses: 0, due: null, ...e.srs };
+      entry.srs = { ...newSchedule(), ...e.srs };
       if (["interval", "hits", "misses"].some((k) => !Number.isSafeInteger(entry.srs[k]) || entry.srs[k] < 0) || entry.srs.due !== null && (typeof entry.srs.due !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.srs.due))) invalid();
       return entry;
     });
   }
-  function newEntry(j, entries, day = today()) {
+  function nextEntryId(entries) {
+    return entries.reduce((max, entry) => Math.max(max, entry.id), 0) + 1;
+  }
+  function newSchedule() {
+    return { interval: 0, due: null, misses: 0, hits: 0 };
+  }
+  function entryDraft(j, day = today()) {
     return {
-      id: entries.reduce((m, e) => Math.max(m, e.id), 0) + 1,
       phrase: j.phrase,
       meaning: j.meaning,
       category: j.category,
@@ -126,8 +139,22 @@ var Vocab = (() => {
       ex2: j.user_sentence ? j.example : j.example2,
       added: day,
       flag: false,
-      srs: { interval: 0, due: null, misses: 0, hits: 0 }
+      srs: newSchedule()
     };
+  }
+  function appendEntry(entries, draft) {
+    draft.id = nextEntryId(entries);
+    entries.push(draft);
+    return draft;
+  }
+  function newEntry(j, entries, day = today()) {
+    return { id: nextEntryId(entries), ...entryDraft(j, day) };
+  }
+  function duplicateForDraft(result, entries) {
+    return result.duplicate_of && findDup(result.duplicate_of, entries) || findDup(result.phrase, entries);
+  }
+  function usageRank(raw) {
+    return Math.min(5, Math.max(1, parseInt(raw, 10) || 3));
   }
   function mergeSentence(existing, incoming) {
     const s = String(incoming.user_sentence || "").trim();
@@ -234,7 +261,7 @@ var Vocab = (() => {
   var WORD = /[A-Za-z0-9'\u2019-]+/g;
   function sameWord(p, w) {
     if (p === w) return true;
-    if (IRREG[p] && IRREG[p].includes(w)) return true;
+    if (Object.hasOwn(IRREG, p) && IRREG[p].includes(w)) return true;
     const cut = p.replace(/e$/, ""), dbl = p + p.slice(-1);
     return [
       p + "s",
@@ -346,23 +373,23 @@ var Vocab = (() => {
     }
     return { ids: [...picked.values()], history: [...seen] };
   }
-  var inScope = (e, cfg, day) => cfg.cats.includes(e.category) || cfg.flag && e.flag || cfg.due && isDue(e, day) || cfg.star && e.star;
+  var studyDefaults = () => ({ n: 10, cats: [], flag: false, due: false, star: false });
+  var hasStudyScope = (c) => !!(c.cats.length || c.flag || c.due || c.star);
+  function studyPool(entries, c, day) {
+    if (!hasStudyScope(c)) return entries.filter((e) => e.use > 1);
+    return entries.filter((e) => c.cats.includes(e.category) || c.flag && e.flag || c.due && isDue(e, day) || c.star && e.star);
+  }
   function pickSession(entries, cfg, day = today()) {
-    const c = Object.assign({ n: 10, cats: [], flag: false, due: false, star: false }, cfg);
-    const n = c.n;
-    let pool = entries;
-    if (c.cats.length || c.flag || c.due || c.star) pool = pool.filter((e) => inScope(e, c, day));
-    else pool = pool.filter((e) => e.use > 1);
+    const c = Object.assign(studyDefaults(), cfg);
+    const pool = studyPool(entries, c, day);
     const dueNow = shuffle(pool.filter((e) => isDue(e, day)));
     const flagged = shuffle(pool.filter((e) => !isDue(e, day) && e.flag));
     const fresh = shuffle(pool.filter((e) => !isDue(e, day) && !e.flag && !e.srs.due));
     const rest = shuffle(pool.filter((e) => !isDue(e, day) && !e.flag && e.srs.due));
-    return [...dueNow, ...flagged, ...fresh, ...rest].slice(0, n);
+    return [...dueNow, ...flagged, ...fresh, ...rest].slice(0, c.n);
   }
   function poolSize(entries, cfg, day = today()) {
-    const c = Object.assign({ cats: [], flag: false, due: false, star: false }, cfg);
-    if (c.cats.length || c.flag || c.due || c.star) return entries.filter((e) => inScope(e, c, day)).length;
-    return entries.filter((e) => e.use > 1).length;
+    return studyPool(entries, Object.assign(studyDefaults(), cfg), day).length;
   }
   function makeQuestion(entry, all, type, blankText) {
     if (!type) type = blankText ? "blank" : shuffle(["meaning", "phrase", "blank"])[0];
@@ -448,28 +475,36 @@ var Vocab = (() => {
     const head = rows[0].map((h) => h.trim().toLowerCase());
     if (!head.includes("meaning")) return { entries: [], lines: rows.map((r) => r.map((x) => x.trim()).filter(Boolean).slice(0, 2).join(", ")) };
     const col = (n) => head.indexOf(n);
-    let nextId = entries.reduce((m, e) => Math.max(m, e.id), 0);
+    let nextId = nextEntryId(entries);
     const out = [];
     for (const r of rows.slice(1)) {
       const g = (n) => (col(n) >= 0 ? r[col(n)] || "" : "").trim();
       if (!g("phrase")) continue;
-      out.push({
-        id: ++nextId,
+      const entry = entryDraft({
         phrase: g("phrase"),
         meaning: g("meaning"),
         category: CATS.some((c) => c.key === g("category")) ? g("category") : "spoken",
-        topic: "",
-        use: Math.min(5, Math.max(1, parseInt(g("use"), 10) || 3)),
+        use: usageRank(g("use")),
         note: g("note"),
-        ex1: g("example1") || g("example"),
-        ex2: g("example2"),
-        added: g("added") || day,
-        flag: g("need_work") === "true",
-        star: g("starred") === "true",
-        srs: { interval: 0, due: null, misses: Math.max(0, parseInt(g("misses"), 10) || 0), hits: Math.max(0, parseInt(g("hits"), 10) || 0) }
-      });
+        example: g("example1") || g("example"),
+        example2: g("example2")
+      }, g("added") || day);
+      entry.flag = g("need_work") === "true";
+      entry.star = g("starred") === "true";
+      entry.srs.hits = Math.max(0, parseInt(g("hits"), 10) || 0);
+      entry.srs.misses = Math.max(0, parseInt(g("misses"), 10) || 0);
+      out.push({ id: nextId++, ...entry });
     }
     return { entries: out, lines: [] };
+  }
+  function uniqueCsvEntries(incoming, existing) {
+    const known = new Set(existing.map((e) => e.phrase.toLowerCase()));
+    return incoming.filter((entry) => {
+      const phrase = entry.phrase.toLowerCase();
+      if (known.has(phrase)) return false;
+      known.add(phrase);
+      return true;
+    });
   }
 
   // modules/prompts.mjs
@@ -607,7 +642,7 @@ Does it sound natural in writing?
     if (!m) throw new Error("No JSON in model reply");
     const j = JSON.parse(m[0]);
     if (!CATS.some((c) => c.key === j.category)) j.category = "spoken";
-    j.use = Math.min(5, Math.max(1, parseInt(j.use, 10) || 3));
+    j.use = usageRank(j.use);
     if (j.skip === true || j.skip === "true") throw new Error("not a phrase worth adding");
     for (const k of ["phrase", "meaning", "note", "user_sentence", "example", "example2", "duplicate_of"]) j[k] = String(j[k] || "").trim();
     if (!j.phrase || !j.meaning) throw new Error("The reply needs both a phrase and a meaning.");

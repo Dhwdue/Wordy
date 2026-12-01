@@ -1,3 +1,4 @@
+import { studyDefaults } from './study.mjs';
 import { defaultTheme } from './theme.mjs';
 
 // These names and encodings are shared with released Mac app versions.
@@ -31,7 +32,6 @@ export function createBrowserPreferences(storage, { providers, reviewCount, port
       const settings = Object.assign({}, defaults, providers.defaults(), storedSettings);
       for (const name of Object.keys(defaults)) settings[name] = local.settings?.[name] ?? defaults[name];
       if (providers.migrate(settings, legacyPort)) persist('settings', settings);
-      const studyDefaults = () => ({ n: 10, cats: [], flag: false, due: false, star: false });
       const sidebar = storage.getItem(storageKey('side'));
       return {
         settings,

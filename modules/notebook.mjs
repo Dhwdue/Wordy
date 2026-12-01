@@ -37,21 +37,50 @@ function readNotebook(data) {
     if (!CATS.some(c => c.key === entry.category) || !Number.isInteger(entry.use) || entry.use < 1 || entry.use > 5) invalid();
     if (e.srs != null && (typeof e.srs !== 'object' || Array.isArray(e.srs))) invalid();
     for (const field of ['star', 'flag']) if (entry[field] != null && typeof entry[field] !== 'boolean') invalid();
-    entry.srs = { interval: 0, hits: 0, misses: 0, due: null, ...e.srs };
+    entry.srs = { ...newSchedule(), ...e.srs };
     if (['interval', 'hits', 'misses'].some(k => !Number.isSafeInteger(entry.srs[k]) || entry.srs[k] < 0) ||
         (entry.srs.due !== null && (typeof entry.srs.due !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(entry.srs.due)))) invalid();
     return entry;
   });
 }
 
-function newEntry(j, entries, day = today()) {
+function nextEntryId(entries) {
+  return entries.reduce((max, entry) => Math.max(max, entry.id), 0) + 1;
+}
+
+function newSchedule() {
+  return { interval: 0, due: null, misses: 0, hits: 0 };
+}
+
+// AI lookup and the manual form both produce an editable draft. Its ID is assigned
+// when it joins the notebook, so two open drafts cannot reserve the same number.
+function entryDraft(j, day = today()) {
   return {
-    id: entries.reduce((m, e) => Math.max(m, e.id), 0) + 1, phrase: j.phrase, meaning: j.meaning, category: j.category,
-    topic: '', use: j.use, note: j.note,
+    phrase: j.phrase, meaning: j.meaning, category: j.category, topic: '', use: j.use, note: j.note,
     ex1: j.user_sentence || j.example, ex2: j.user_sentence ? j.example : j.example2, added: day, flag: false,
-    srs: { interval: 0, due: null, misses: 0, hits: 0 },
+    srs: newSchedule(),
   };
 }
+
+function appendEntry(entries, draft) {
+  draft.id = nextEntryId(entries);
+  entries.push(draft);
+  return draft;
+}
+
+// Released standalone library callers can still construct an entry without appending it.
+function newEntry(j, entries, day = today()) {
+  return { id: nextEntryId(entries), ...entryDraft(j, day) };
+}
+
+function duplicateForDraft(result, entries) {
+  return (result.duplicate_of && findDup(result.duplicate_of, entries)) || findDup(result.phrase, entries);
+}
+
+function usageRank(raw) {
+  return Math.min(5, Math.max(1, parseInt(raw, 10) || 3));
+}
+
 // merging a duplicate keeps the existing entry and takes the new sentence as its second example
 function mergeSentence(existing, incoming) {
   const s = String(incoming.user_sentence || '').trim();
@@ -63,4 +92,4 @@ function mergeSentence(existing, incoming) {
 }
 const findDup = (phrase, entries) => entries.find(e => e.phrase.toLowerCase() === phrase.toLowerCase());
 
-export { CATS, starters, label, today, addDays, readNotebook, newEntry, mergeSentence, findDup };
+export { CATS, starters, label, today, addDays, readNotebook, newEntry, mergeSentence, findDup, nextEntryId, entryDraft, appendEntry, duplicateForDraft, usageRank };

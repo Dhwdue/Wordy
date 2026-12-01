@@ -51,23 +51,25 @@ function drawReview(entries, history = [], keep = [], count = MAX_REVIEW_COUNT) 
 }
 
 // cfg: {n, cats:[], flag:bool, due:bool, star:bool} — no filter chosen means everything worth drilling
-const inScope = (e, cfg, day) => cfg.cats.includes(e.category) || (cfg.flag && e.flag) || (cfg.due && isDue(e, day)) || (cfg.star && e.star);
+export const studyDefaults = () => ({ n: 10, cats: [], flag: false, due: false, star: false });
+export const hasStudyScope = c => !!(c.cats.length || c.flag || c.due || c.star);
+
+function studyPool(entries, c, day) {
+  if (!hasStudyScope(c)) return entries.filter(e => e.use > 1);
+  return entries.filter(e => c.cats.includes(e.category) || (c.flag && e.flag) || (c.due && isDue(e, day)) || (c.star && e.star));
+}
+
 function pickSession(entries, cfg, day = today()) {
-  const c = Object.assign({ n: 10, cats: [], flag: false, due: false, star: false }, cfg);
-  const n = c.n;
-  let pool = entries;
-  if (c.cats.length || c.flag || c.due || c.star) pool = pool.filter(e => inScope(e, c, day));
-  else pool = pool.filter(e => e.use > 1);
+  const c = Object.assign(studyDefaults(), cfg);
+  const pool = studyPool(entries, c, day);
   const dueNow = shuffle(pool.filter(e => isDue(e, day)));
   const flagged = shuffle(pool.filter(e => !isDue(e, day) && e.flag));
   const fresh = shuffle(pool.filter(e => !isDue(e, day) && !e.flag && !e.srs.due));
   const rest = shuffle(pool.filter(e => !isDue(e, day) && !e.flag && e.srs.due));
-  return [...dueNow, ...flagged, ...fresh, ...rest].slice(0, n);
+  return [...dueNow, ...flagged, ...fresh, ...rest].slice(0, c.n);
 }
 function poolSize(entries, cfg, day = today()) {
-  const c = Object.assign({ cats: [], flag: false, due: false, star: false }, cfg);
-  if (c.cats.length || c.flag || c.due || c.star) return entries.filter(e => inScope(e, c, day)).length;
-  return entries.filter(e => e.use > 1).length;
+  return studyPool(entries, Object.assign(studyDefaults(), cfg), day).length;
 }
 
 // type: 'meaning' (phrase -> meaning), 'phrase' (meaning -> phrase), 'blank'

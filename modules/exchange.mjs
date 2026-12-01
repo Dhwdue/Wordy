@@ -1,4 +1,4 @@
-import { CATS, label, today } from './notebook.mjs';
+import { CATS, label, today, nextEntryId, entryDraft, usageRank } from './notebook.mjs';
 
 // ---- export ----
 const cell = s => String(s || '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
@@ -40,16 +40,32 @@ function fromCSV(text, entries, day = today()) {
   const head = rows[0].map(h => h.trim().toLowerCase());
   if (!head.includes('meaning')) return { entries: [], lines: rows.map(r => r.map(x => x.trim()).filter(Boolean).slice(0, 2).join(', ')) };
   const col = n => head.indexOf(n);
-  let nextId = entries.reduce((m, e) => Math.max(m, e.id), 0);
+  let nextId = nextEntryId(entries);
   const out = [];
   for (const r of rows.slice(1)) {
     const g = n => (col(n) >= 0 ? r[col(n)] || '' : '').trim();
     if (!g('phrase')) continue;
-    out.push({ id: ++nextId, phrase: g('phrase'), meaning: g('meaning'), category: CATS.some(c => c.key === g('category')) ? g('category') : 'spoken', topic: '',
-      use: Math.min(5, Math.max(1, parseInt(g('use'), 10) || 3)), note: g('note'), ex1: g('example1') || g('example'), ex2: g('example2'), added: g('added') || day,
-      flag: g('need_work') === 'true', star: g('starred') === 'true', srs: { interval: 0, due: null, misses: Math.max(0, parseInt(g('misses'), 10) || 0), hits: Math.max(0, parseInt(g('hits'), 10) || 0) } });
+    const entry = entryDraft({
+      phrase: g('phrase'), meaning: g('meaning'), category: CATS.some(c => c.key === g('category')) ? g('category') : 'spoken',
+      use: usageRank(g('use')), note: g('note'), example: g('example1') || g('example'), example2: g('example2'),
+    }, g('added') || day);
+    entry.flag = g('need_work') === 'true';
+    entry.star = g('starred') === 'true';
+    entry.srs.hits = Math.max(0, parseInt(g('hits'), 10) || 0);
+    entry.srs.misses = Math.max(0, parseInt(g('misses'), 10) || 0);
+    out.push({ id: nextId++, ...entry });
   }
   return { entries: out, lines: [] };
+}
+
+export function uniqueCsvEntries(incoming, existing) {
+  const known = new Set(existing.map(e => e.phrase.toLowerCase()));
+  return incoming.filter(entry => {
+    const phrase = entry.phrase.toLowerCase();
+    if (known.has(phrase)) return false;
+    known.add(phrase);
+    return true;
+  });
 }
 
 export { toMarkdown, toCSV, parseCSV, fromCSV };

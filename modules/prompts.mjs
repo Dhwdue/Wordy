@@ -1,4 +1,4 @@
-import { CATS } from './notebook.mjs';
+import { CATS, usageRank } from './notebook.mjs';
 import { matchPhrase } from './phrases.mjs';
 
 // -> {passages:[parts], missing:[entry]}; a part is either a plain string or {shown, entry}
@@ -127,7 +127,7 @@ function parseAI(text) {
   if (!m) throw new Error('No JSON in model reply');
   const j = JSON.parse(m[0]);
   if (!CATS.some(c => c.key === j.category)) j.category = 'spoken';
-  j.use = Math.min(5, Math.max(1, parseInt(j.use, 10) || 3));
+  j.use = usageRank(j.use);
   if (j.skip === true || j.skip === 'true') throw new Error('not a phrase worth adding');
   for (const k of ['phrase', 'meaning', 'note', 'user_sentence', 'example', 'example2', 'duplicate_of']) j[k] = String(j[k] || '').trim();
   if (!j.phrase || !j.meaning) throw new Error('The reply needs both a phrase and a meaning.');

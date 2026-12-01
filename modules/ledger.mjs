@@ -88,8 +88,10 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
   function renderReview() {
     const card = $('#review');
     if (card) {
+      const focused = card.querySelector('[data-nav]:focus-visible')?.dataset.nav;
       card.innerHTML = reviewHTML();
       card.dataset.id = review.ids[review.i] || '';
+      if (focused) card.querySelector(`[data-nav="${focused}"]`)?.focus({ preventScroll: true });
     }
   }
   function stepReview(d) {

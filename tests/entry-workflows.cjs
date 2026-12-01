@@ -78,4 +78,20 @@ module.exports = async function checkEntryWorkflows(page, file) {
   assert.notEqual(await page.locator('#review').getAttribute('data-id'), initial);
   await page.locator(`#review [data-nav="${-direction}"]`).click();
   assert.equal(await page.locator('#review').getAttribute('data-id'), initial);
+
+  const timerState = () => page.locator('#review .timer-arc').evaluate(el => getComputedStyle(el).animationPlayState);
+  assert.equal(await timerState(), 'paused');
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#review .timer-arc')).animationPlayState === 'running');
+  const next = page.locator('#review [data-nav="1"]');
+  await page.locator('#review [data-nav="-1"]').press('Tab');
+  assert(await next.evaluate(el => el === document.activeElement && el.matches(':focus-visible')));
+  assert.equal(await timerState(), 'paused');
+  await page.keyboard.press(direction === 1 ? 'ArrowRight' : 'ArrowLeft');
+  assert.notEqual(await page.locator('#review').getAttribute('data-id'), initial);
+  assert(await next.evaluate(el => el === document.activeElement));
+  assert.equal(await timerState(), 'paused');
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#review .timer-arc')).animationPlayState === 'running');
+
 };

@@ -1,4 +1,7 @@
 import { createNotebookStore } from './modules/notebook-store.mjs';
+import { createProviderConfig } from './modules/provider-config.mjs';
+import { createAIConnection } from './modules/ai-connection.mjs';
+import { connectionHTML, paintConnection } from './modules/connection-view.mjs';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,48 +15,29 @@ function bold(text, phrase) {
 const ACCENTS = { blue: ['#0071e3', '#0a84ff'], orange: ['#c2570f', '#ff9f0a'], green: ['#1e7a3c', '#30d158'], purple: ['#6b3fb8', '#bf5af2'], teal: ['#0a7b8c', '#5ac8e0'] };
 const HLS = { yellow: ['#fff3a3', '#3d3400', '#8a7a1e', '#fff8d6'], orange: ['#ffd8b0', '#5a3410', '#a2601f', '#fff1e0'], green: ['#cdf1c9', '#1f4a28', '#3f8a4c', '#e8ffe8'], pink: ['#ffcfe0', '#6b2340', '#a85578', '#ffe8f0'], blue: ['#cfe3ff', '#1f3a66', '#3d6fb8', '#e6f0ff'] };
 const BRIDGE = location.origin;
-const BRIDGE_MODEL = 'gpt-6.1-terra';
+const { codex } = await fetch('./runtime-defaults.json').then(response => response.json());
+const providerConfig = createProviderConfig(codex);
 const S = {
   entries: [], view: 'ledger', sel: null, scope: { kind: 'all' }, quizCfg: Object.assign({ n: 10, cats: [], flag: false, due: false, star: false, src: 'examples' }, JSON.parse(localStorage.getItem('vocab.quiz') || '{}')), q: '', sortKey: 'new', sortDir: 'desc', showEx: true, side: true,
   draft: '', editing: null, pending: null, busy: false, err: '', quiz: null, bridged: false, review: { ids: [], i: 0, dirty: true, history: [] },
   learn: null, learnCfg: Object.assign({ n: 10, cats: [], flag: false, due: false, star: false }, JSON.parse(localStorage.getItem('vocab.learn') || '{}')),
   chatPos: JSON.parse(localStorage.getItem('vocab.chatPos') || 'null'),
   fabPos: JSON.parse(localStorage.getItem('vocab.fabPos') || 'null'),
-  settings: Object.assign({ provider: 'bridge', profiles: {}, prompts: {}, reviewCount: Vocab.MAX_REVIEW_COUNT, base: 'http://localhost:11434/v1', accent: 'green', hl: 'yellow', bridgeModel: BRIDGE_MODEL }, JSON.parse(localStorage.getItem('vocab.settings') || '{}')),
+  settings: Object.assign({ ...providerConfig.defaults(), prompts: {}, reviewCount: Vocab.MAX_REVIEW_COUNT, accent: 'green', hl: 'yellow' }, JSON.parse(localStorage.getItem('vocab.settings') || '{}')),
 };
 S.settings.reviewCount = Vocab.reviewCount(S.settings.reviewCount);
-// Earlier releases wrote Automatic even when the user had never picked a model.
-if (S.settings.bridgeModel === 'default' && !S.settings.modelChosen) S.settings.bridgeModel = BRIDGE_MODEL;
 try {
   const history = JSON.parse(localStorage.getItem('vocab.review'));
   if (Array.isArray(history)) S.review.history = history;
 } catch { /* A damaged draw history can start a new shuffle. */ }
-const defaultModels = { openai: BRIDGE_MODEL, anthropic: 'claude-haiku-4-5' };
 const promptDrafts = {};
 let promptName = 'entry', promptOpen = false, toastTimer;
 const saveSettings = () => localStorage.setItem('vocab.settings', JSON.stringify(S.settings));
-function profile() {
-  const s = S.settings;
-  return s.profiles[s.provider] ||= { model: defaultModels[s.provider] || '', key: '' };
-}
-if ('key' in S.settings || 'model' in S.settings) {
-  if (['anthropic', 'openai', 'custom'].includes(S.settings.provider))
-    Object.assign(profile(), { key: S.settings.key || '', model: S.settings.model || '' });
-  delete S.settings.key; delete S.settings.model;
-  saveSettings();
-}
-if (S.settings.provider === 'offline') {
-  S.settings.provider = 'bridge'; S.settings.autoConnect = false; saveSettings();
-}
-S.settings.autoConnect ??= location.port === '8766';
-for (const [provider, model] of Object.entries(defaultModels)) {
-  if (S.settings.profiles[provider] && !S.settings.profiles[provider].model) S.settings.profiles[provider].model = model;
-}
-function aiConfigured() {
-  if (S.settings.provider === 'bridge') return S.ready === true || (S.settings.autoConnect && S.codexAvailable);
-  const { key, model } = profile();
-  return !!(model && (S.settings.provider === 'custom' ? S.settings.base : key));
-}
+if (providerConfig.migrate(S.settings, location.port === '8766')) saveSettings();
+const ai = createAIConnection(providerConfig, S.settings, {
+  fetch, saveSettings,
+  onStatus: () => paintConnection(S.settings, providerConfig, ai.status),
+});
 function notify(message) {
   const toast = $('#toast'); clearTimeout(toastTimer);
   toast.hidden = false; toast.textContent = message;
@@ -93,12 +77,14 @@ function selectSeg(seg, b) {
   if (kind === 'qn') { S.quizCfg.n = +v; saveQuizCfg(); }
   if (kind === 'ln') { S.learnCfg.n = +v; saveLearnCfg(); }
   if (kind === 'qsrc') { S.quizCfg.src = v; saveQuizCfg(); }
-  if (kind === 'bmodel') { S.settings.bridgeModel = v; S.settings.modelChosen = true; S.ready = null; S.aiError = ''; saveSettings(); render(); }
+  if (kind === 'bmodel') { ai.configure('bridgeModel', v); render(); }
   if (kind === 'vendor' || kind === 'method') {
-    if (['bridge', 'openai'].includes(S.settings.provider)) S.settings.openAIMethod = S.settings.provider;
-    const provider = kind === 'vendor' && v === 'openai' ? S.settings.openAIMethod || 'bridge' : v;
-    if (provider !== S.settings.provider) {
-      S.settings.provider = provider; S.ready = null; S.aiError = ''; closeChat(); saveSettings(); render();
+    let provider = v;
+    if (kind === 'vendor' && v === 'openai') {
+      provider = providerConfig.isOpenAI(S.settings.provider) ? S.settings.provider : S.settings.openAIMethod || 'bridge';
+    }
+    if (ai.configure('provider', provider)) {
+      closeChat(); render();
       if (provider === 'bridge') void checkBridge();
     }
   }
@@ -132,7 +118,7 @@ document.addEventListener('pointercancel', () => { if (drag) { drag.seg.classLis
 addEventListener('resize', () => placeThumbs());
 
 // ---------- storage ----------
-const notebookStore = createNotebookStore({ request: window.fetch.bind(window), session: sessionStorage, changed: renderConn });
+const notebookStore = createNotebookStore({ request: window.fetch.bind(window), session: sessionStorage, changed: renderSaveStatus });
 
 async function load() {
   const notebook = await notebookStore.load();
@@ -155,36 +141,12 @@ addEventListener('beforeunload', ev => {
 });
 
 // ---------- AI ----------
-async function askAI(name, ...args) {
-  const prompt = Vocab.makePrompt(name, S.settings.prompts, ...args);
-  S.busyAI = true; renderConn();
-  try { const out = await askProvider(prompt); S.ready = true; S.aiError = ''; return out; }
-  catch (e) { S.ready = false; S.aiError = e.message; throw e; }
-  finally { S.busyAI = false; renderConn(); }
-}
-async function askProvider(prompt) {
-  const s = S.settings;
-  const { key, model } = profile();
-  if (s.provider !== 'bridge' && !model) throw new Error('Enter your provider’s model ID in Settings.');
-  if (['openai', 'anthropic'].includes(s.provider) && !key) throw new Error('Enter your API key in Settings.');
-  if (s.provider === 'bridge') {
-    const j = await fetch(BRIDGE + '/ask', { method: 'POST', body: JSON.stringify({ prompt, model: s.bridgeModel }) }).then(r => r.json())
-      .catch(() => { throw new Error('Open Wordy again, then retry the request.'); });
-    if (j.error) throw new Error(j.error); return j.text;
-  }
-  if (s.provider === 'anthropic') {
-    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model, max_tokens: 1024, messages: [{ role: 'user', content: prompt }] }) });
-    const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || r.statusText); return j.content[0].text;
-  }
-  const base = s.provider === 'openai' ? 'https://api.openai.com/v1' : s.base.replace(/\/$/, '');
-  const r = await fetch(base + '/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { authorization: 'Bearer ' + key } : {}) },
-    body: JSON.stringify({ model, ...(s.provider === 'openai' ? { store: false } : {}), messages: [{ role: 'user', content: prompt }] }) });
-  const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || r.statusText); return j.choices[0].message.content;
+function askAI(name, ...args) {
+  return ai.ask(Vocab.makePrompt(name, S.settings.prompts, ...args));
 }
 async function add(manual = false) {
   const t = $('#add').value.trim(); if (!t || S.busy) return;
-  if (manual || !aiConfigured()) {
+  if (manual || !ai.status.configured) {
     S.pending = { entry: blankEntry(t), typed: t, dup: Vocab.findDup(t, S.entries) };
     S.draft = ''; S.editing = null; S.err = ''; render();
     return document.querySelector('[data-f=meaning]')?.focus();
@@ -201,7 +163,7 @@ async function add(manual = false) {
 }
 async function bulkAdd(lines) {
   lines = lines.map(l => l.trim()).filter(Boolean); if (!lines.length || S.bulk) return;
-  if (!aiConfigured()) { S.bulkMsg = 'To look up a list of phrases, choose an AI provider above. A CSV with phrase and meaning columns works offline.'; return render(); }
+  if (!ai.status.configured) { S.bulkMsg = 'To look up a list of phrases, choose an AI provider above. A CSV with phrase and meaning columns works offline.'; return render(); }
   S.bulkText = '';   // the lines are captured, so the box can empty now
   S.bulk = true; S.bulkQ = []; S.bulkDone = 0; S.bulkTotal = lines.length;
   for (const line of lines) {
@@ -269,7 +231,6 @@ async function regen(form, which, btn) {
 }
 
 // ---------- ask AI about an entry ----------
-const MODEL_LABEL = { [BRIDGE_MODEL]: '6.1 Terra Med', default: 'Automatic' };
 // --- say it, in a US voice ---
 let usVoice;
 function speak(text) {
@@ -296,13 +257,13 @@ function contextEntry() {
   return null;   // nothing picked, nothing to ask about
 }
 function fabVisible() {
-  if (!aiConfigured()) return false;
+  if (!ai.status.configured) return false;
   if (S.view === 'settings' || S.view === 'setup' || S.view === 'lsetup') return false;   // nothing to ask about there
   if (S.view === 'quiz') return !!S.quiz && !S.quiz.finished && S.quiz.answered !== null;  // only once the answer is shown
   return !!contextEntry();
 }
 function openChat(id) {
-  if (!aiConfigured()) return;
+  if (!ai.status.configured) return;
   const e = S.entries.find(x => x.id === id); if (!e) return;
   if (!S.chat || S.chat.entry !== e) S.chat = { entry: e, msgs: [], busy: false };
   renderChat(); $('#chat textarea')?.focus();
@@ -399,7 +360,7 @@ function visible() {
   return r;
 }
 function formHTML(e, mode, extra = {}) {
-  const ai = aiConfigured();
+  const ai = ai.status.configured;
   const udots = [1, 2, 3, 4, 5].map(u => `<span class="udot ${u <= e.use ? 'on' : ''}" data-u="${u}">●</span>`).join('');
   const typed = extra.typed && extra.sentence && extra.sentence !== extra.typed ? `<div class="typed">you typed: ${esc(extra.typed)}</div>` : '';
   const dup = extra.dup ? `<div class="dup">Already in the list as <b>${esc(extra.dup.phrase)}</b> — ${esc(extra.dup.meaning)}</div>` : '';
@@ -488,27 +449,12 @@ document.addEventListener('visibilitychange', () => {
 });
 
 async function recheck(signIn = false) {
-  if (S.reconnecting) return;
-  S.reconnecting = true; S.ready = null; S.aiError = ''; render();
-  try {
-    const prompt = Vocab.makePrompt('connection', S.settings.prompts);
-    if (S.settings.provider === 'bridge') {
-      const st = await fetch(BRIDGE + '/reconnect', { method: 'POST', body: JSON.stringify({ model: S.settings.bridgeModel, prompt, signIn }) }).then(r => r.json());
-      if (!st.ready) throw new Error(st.error || 'Codex could not connect.');
-    } else await askProvider(prompt);
-    S.ready = true;
-    if (S.settings.provider === 'bridge') { S.settings.autoConnect = true; saveSettings(); }
-  } catch (err) { S.ready = false; S.aiError = err.message; }
-  S.reconnecting = false; render();
+  if (ai.status.testing) return;
+  const checking = ai.connect(Vocab.makePrompt('connection', S.settings.prompts), signIn);
+  render();
+  if (await checking) render();
 }
-function connHTML() {
-  const p = S.settings.provider;
-  if (S.busyAI || S.reconnecting) return '<span class="dot busy"></span>Working…';
-  if (S.ready === false) return '<span class="dot bad"></span>Connection failed';
-  const who = p === 'bridge' ? MODEL_LABEL[S.settings.bridgeModel] : p === 'anthropic' ? 'Anthropic' : p === 'openai' ? 'OpenAI' : 'Local / other';
-  return `<span class="dot ${S.ready ? 'on' : 'off'}"></span>${S.ready ? 'connected' : aiConfigured() ? 'untested' : 'Set up AI'}<span class="mdl">${esc(who)}</span>`;
-}
-function renderConn() {
+function renderSaveStatus() {
   const saveState = notebookStore.status;
   $('#savebar').hidden = saveState === 'saved';
   $('#quit').hidden = !S.bridged;
@@ -516,34 +462,17 @@ function renderConn() {
   const message = { saved: '', saving: 'Saving changes…', pending: 'Changes pending. Wordy will retry.', conflict: 'Another tab saved changes.' }[saveState];
   const saveStatus = $('#save-status');
   if (saveStatus.textContent !== message) saveStatus.textContent = message;
-  const el = $('#conn'); if (el) { el.innerHTML = connHTML(); el.title = S.aiError || ''; }
-  const hint = $('#codex-hint');
-  if (hint) {
-    hint.textContent = codexHint();
-    $('#codex-install').hidden = S.codexAvailable !== false;
-  }
-  const status = $('#ai-connection-status');
-  if (status && !S.reconnecting) {
-    status.textContent = S.ready ? 'Connected' : S.aiError || '';
-    status.className = S.aiError ? 'err' : 'muted';
-    $('#reconnect').textContent = S.ready ? 'Test again' : 'Connect';
-    const finish = $('#finish-setup');
-    if (finish) finish.textContent = S.ready ? 'Open my notebook' : 'Set up later';
-  }
 }
 async function checkBridge() {
-  const st = await fetch(BRIDGE + '/status').then(r => r.ok ? r.json() : null).catch(() => null);
-  S.bridged = st?.bridge === true;
-  if (S.bridged) {
+  const st = await ai.refreshBridge();
+  S.bridged = !!st;
+  if (st) {
     S.dataFile = st.dataFile;
     const notebookPath = $('#notebook-path');
     if (notebookPath && st.dataFile) notebookPath.textContent = st.dataFile;
-    S.codexAvailable = st.codexAvailable;
-    if (S.settings.provider === 'bridge' && !S.busyAI && !S.reconnecting && st.model === S.settings.bridgeModel) {
-      S.ready = st.ready; S.aiError = st.error || '';
-    }
   }
-  renderConn();
+  paintConnection(S.settings, providerConfig, ai.status);
+  renderSaveStatus();
   if (S.bridged) void notebookStore.flush();
 }
 const FULL = () => S.view === 'quiz' || S.view === 'learn';   // the two views that take over the window
@@ -559,7 +488,7 @@ function welcomeHTML() {
 function ledgerHTML() {
   const empty = !S.entries.length;
   const card = empty ? '' : reviewHTML();
-  return `<div class="top add-row">${expandBtn()}<input id="add" class="field" aria-label="Word or phrase to add" value="${esc(S.draft)}" placeholder="${!aiConfigured() ? 'Add a word or phrase' : 'Add a word or phrase, with an example if you have one'}" ${S.busy ? 'disabled' : ''}><button class="btn" id="addbtn" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Thinking…' : 'Add'}</button></div>
+  return `<div class="top add-row">${expandBtn()}<input id="add" class="field" aria-label="Word or phrase to add" value="${esc(S.draft)}" placeholder="${!ai.status.configured ? 'Add a word or phrase' : 'Add a word or phrase, with an example if you have one'}" ${S.busy ? 'disabled' : ''}><button class="btn" id="addbtn" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Thinking…' : 'Add'}</button></div>
   ${S.err ? `<div class="err">${esc(S.err)} <button class="btn q" id="add-manual">Enter meaning myself</button></div>` : ''}
   ${S.pending ? formHTML(S.pending.entry, 'new', S.pending) : ''}
   ${empty ? '<p class="muted">Add your first phrase above. You can enter the meaning yourself or connect AI in Settings.</p>'  : `
@@ -583,7 +512,7 @@ function sideHTML() {
   ${nav('due', '', 'Due today', cnt(e => Vocab.isDue(e)), 'What the review schedule says to redo today')}
   <button class="btn wide" id="learnbtn" ${S.entries.length < 2 ? 'disabled' : ''}>Learn</button>
   <button class="btn wide" id="quizbtn" ${S.entries.length < 2 ? 'disabled' : ''}>Quiz</button>
-  <button type="button" id="conn" aria-label="AI connection settings">${connHTML()}</button>
+  <button type="button" id="conn" aria-label="AI connection settings"></button>
   <button class="btn q" id="quit" type="button" ${S.bridged ? '' : 'hidden'}>Quit</button>`;
 }
 
@@ -613,11 +542,11 @@ function setupHTML() {
       ${chip(c.star, '<span class="star on">★</span> Starred', cnt(e => e.star), 'data-f="star"')}
       ${chip(c.due, 'Due today', cnt(e => Vocab.isDue(e)), 'data-f="due"')}
     </div></div>
-    ${learn || !aiConfigured() ? '' : `<div class="srow"><span class="lab">Sentences</span><div>${segHTML('qsrc', [['examples', 'My examples'], ['ai', 'AI writes new ones']], c.src)}</div></div>`}
+    ${learn || !ai.status.configured ? '' : `<div class="srow"><span class="lab">Sentences</span><div>${segHTML('qsrc', [['examples', 'My examples'], ['ai', 'AI writes new ones']], c.src)}</div></div>`}
     <div style="display:flex;gap:10px;align-items:center">
       <button class="btn" id="${learn ? 'lstart' : 'qstart'}" ${S.busy || !pool ? 'disabled' : ''}>${S.busy ? (learn ? 'Writing your story…' : 'Writing questions…') : 'Start'}</button>
       ${pool ? '' : '<span class="muted">Nothing matches this selection.</span>'}
-      ${learn && aiConfigured() ? '<span class="muted">Read them in a story, then drill them as cards.</span>' : ''}
+      ${learn && ai.status.configured ? '<span class="muted">Read them in a story, then drill them as cards.</span>' : ''}
     </div>
   </div>`;
 }
@@ -627,7 +556,7 @@ async function startQuiz(explicit) {
   if (!picked.length) return;
   if (!explicit) saveQuizCfg();
   let ai = null;
-  if (c.src === 'ai' && aiConfigured()) {
+  if (c.src === 'ai' && ai.status.configured) {
     S.busy = true; render();
     try { ai = Vocab.parseQuiz(await askAI('quiz', picked)); }
     catch (e) { alert('Could not write questions (' + e.message + '). Using your own examples instead.'); }
@@ -692,7 +621,7 @@ async function startLearn() {
   saveLearnCfg();
   S.busy = true; S.view = 'lsetup'; render();
   let story = null;
-  try { if (aiConfigured()) story = Vocab.parseStory(await askAI('story', words), words); }
+  try { if (ai.status.configured) story = Vocab.parseStory(await askAI('story', words), words); }
   catch (e) { alert('Could not write the story (' + e.message + '). Going straight to the cards.'); }
   S.busy = false;
   S.learn = { words, passages: story ? story.passages : [],
@@ -851,36 +780,6 @@ function learnClick(t, b) {
 }
 
 // ---------- settings ----------
-function codexHint() {
-  if (S.codexAvailable === false) return 'Install Codex on this Mac, then click Connect. The setup guide shows how.';
-  if (S.ready) return 'Wordy is using the account signed in to Codex on this Mac.';
-  if (S.codexAvailable) return 'Wordy found Codex on this Mac. Connect uses your existing sign-in or opens a sign-in page.';
-  return 'Wordy uses the Codex sign-in on your Mac.';
-}
-function connectionHTML() {
-  const s = S.settings, codex = s.provider === 'bridge', openai = codex || s.provider === 'openai';
-  const providers = [['openai', 'OpenAI'], ['anthropic', 'Anthropic'], ['custom', 'Local / other']];
-  return `<fieldset aria-label="AI connection" class="set glass connection-fields" ${S.reconnecting ? 'disabled' : ''}>
-    <span>AI provider</span>${segHTML('vendor', providers, openai ? 'openai' : s.provider)}
-    ${openai ? `<span>Connect using</span>${segHTML('method', [['bridge', 'Codex sign-in'], ['openai', 'API key']], s.provider)}` : ''}
-    ${codex ? `${S.view === 'connect' && !S.aiError && s.bridgeModel === BRIDGE_MODEL ? '' : `<span>Model</span><div>${segHTML('bmodel', [BRIDGE_MODEL, 'default'].map(m => [m, MODEL_LABEL[m]]), s.bridgeModel)}
-      <p class="hint">6.1 Terra uses medium reasoning. Choose Automatic to let Codex pick.</p></div>`}
-      <p class="connection-note"><span id="codex-hint">${esc(codexHint())}</span> <a id="codex-install" href="https://developers.openai.com/codex/cli/" target="_blank" rel="noreferrer" ${S.codexAvailable === false ? '' : 'hidden'}>Install Codex</a></p>` : `
-    ${s.provider === 'custom' ? `<label for="s-base">Base URL</label><input class="field" id="s-base" value="${esc(s.base)}" placeholder="http://localhost:11434/v1">` : ''}
-    <label for="s-key">API key</label><div><input class="field" id="s-key" type="password" autocomplete="off" value="${esc(profile().key)}" placeholder="${s.provider === 'custom' ? 'Optional' : 'Paste your API key'}">
-    ${s.provider !== 'custom' ? `<p class="hint"><a href="${openai ? 'https://platform.openai.com/api-keys' : 'https://platform.claude.com/settings/keys'}" target="_blank" rel="noreferrer">Get a key from ${openai ? 'OpenAI' : 'Anthropic'}</a>. API usage is billed to that account.</p>` : ''}</div>
-    <label for="s-model">Model</label><input class="field" id="s-model" value="${esc(profile().model)}" placeholder="Your installed model name">`}
-    <span class="connection-label">Connection</span><div class="connection-actions"><button class="btn" id="reconnect">${S.reconnecting ? 'Connecting…' : S.ready ? 'Test again' : 'Connect'}</button>
-    <a href="docs/ai-setup.md" target="_blank" rel="noopener">Setup guide</a></div>
-    <p id="ai-connection-status" role="status" class="${S.aiError ? 'err' : 'muted'}">${esc(S.reconnecting ? (codex ? 'Finish sign-in in your browser if prompted.' : 'Sending a test request…') : S.aiError || (S.ready ? 'Connected' : ''))}</p>
-  </fieldset>`;
-}
-function firstConnectionHTML() {
-  return `<section class="first-connection"><h1>Connect AI to Wordy</h1>
-    <p>For definitions, examples, and stories, start with your ChatGPT account or choose another provider.</p>
-    ${connectionHTML()}
-    <button class="btn ${S.ready ? '' : 't'}" id="finish-setup" ${S.reconnecting ? 'disabled' : ''}>${S.ready ? 'Open my notebook' : 'Set up later'}</button></section>`;
-}
 function promptFields(name) {
   const { label, template } = Vocab.prompts[name];
   const tags = [...new Set(template.match(/\{\{\w+\}\}/g) || [])];
@@ -901,7 +800,7 @@ function settingsHTML() {
     <span>Notebook file</span><p id="notebook-path" class="muted" title="New words and edits are saved here.">${esc(S.dataFile || 'Checking save location…')}</p>
     <span>Notebook files</span><div class="row-btns" style="margin:0"><button class="btn q" data-x="md">Markdown</button><button class="btn q" data-x="csv">CSV</button><button class="btn q" data-x="json">Backup JSON</button><label class="btn q file-pick">Import backup<input type="file" id="loadjson" accept=".json" aria-label="Import backup"></label></div>
   </div>
-  ${connectionHTML()}
+  ${connectionHTML(s, providerConfig, ai.status)}
   <details class="glass prompt-editor" ${promptOpen ? 'open' : ''}><summary>AI prompts</summary>
     <label for="prompt-kind">Choose a prompt</label>
     <select class="pop" id="prompt-kind">${Object.entries(Vocab.prompts).map(([key, prompt]) => `<option value="${key}" ${key === promptName ? 'selected' : ''}>${esc(prompt.label)}</option>`).join('')}</select>
@@ -929,9 +828,9 @@ function render() {
   $('#app').className = onboarding ? 'welcome-screen' : FULL() ? 'quiz' : S.side ? '' : 'nosb';
   $('#side').hidden = FULL() || onboarding;
   $('#side').innerHTML = sideHTML();
-  $('#main').innerHTML = S.view === 'welcome' ? welcomeHTML() : S.view === 'connect' ? firstConnectionHTML() : S.view === 'quiz' ? quizHTML() : S.view === 'learn' ? learnHTML() : S.view === 'settings' ? settingsHTML()
+  $('#main').innerHTML = S.view === 'welcome' ? welcomeHTML() : S.view === 'connect' ? connectionHTML(S.settings, providerConfig, ai.status, true) : S.view === 'quiz' ? quizHTML() : S.view === 'learn' ? learnHTML() : S.view === 'settings' ? settingsHTML()
     : S.view === 'setup' || S.view === 'lsetup' ? setupHTML() : ledgerHTML();
-  renderConn();
+  renderSaveStatus(); paintConnection(S.settings, providerConfig, ai.status);
   if (S.view === 'ledger') { const c = $('#count'); if (c) c.textContent = visible().length + ' shown'; if (!S.pending && !S.editing && innerWidth > 700) $('#add')?.focus(); }
   if (S.view === 'quiz' && S.quiz.finished) $('#qdone')?.focus();
   placeThumbs(); renderFab();
@@ -1099,10 +998,12 @@ $('#main').addEventListener('input', ev => {
   }
   if (t.id === 'q') { S.q = t.value; rerender(); }
   if (t.id === 'bulk') S.bulkText = t.value;
-  if (t.id === 's-model') { profile().model = t.value.trim(); S.ready = null; S.aiError = ''; saveSettings(); }
-  if (t.id === 's-key') { profile().key = t.value.trim(); S.ready = null; S.aiError = ''; saveSettings(); }
-  if (t.id === 's-base') { S.settings.base = t.value.trim(); profile().key = ''; $('#s-key').value = ''; S.ready = null; S.aiError = ''; saveSettings(); }
-  if (['s-model', 's-key', 's-base'].includes(t.id)) renderConn();
+  if (['s-model', 's-key', 's-base'].includes(t.id)) {
+    const field = t.id.slice(2);
+    ai.configure(field, t.value);
+    if (field === 'base') $('#s-key').value = '';
+    paintConnection(S.settings, providerConfig, ai.status);
+  }
 });
 $('#main').addEventListener('change', async ev => {
   const t = ev.target;
@@ -1137,13 +1038,10 @@ $('#main').addEventListener('change', async ev => {
     localStorage.setItem('vocab.review', JSON.stringify(S.review.history));
     if (prefs) {
       if (prefs.settings) {
-        const { profiles, ...settings } = prefs.settings;
-        if (settings.base && settings.base !== S.settings.base && S.settings.profiles.custom) S.settings.profiles.custom.key = '';
-        Object.assign(S.settings, settings);
-        if (settings.bridgeModel) S.settings.modelChosen = true;
-        for (const [provider, imported] of Object.entries(profiles))
-          S.settings.profiles[provider] = { ...S.settings.profiles[provider], ...imported };
-        S.ready = null; S.aiError = ''; saveSettings();
+        const restored = prefs.settings;
+        for (const key of ['accent', 'hl', 'reviewCount', 'prompts']) if (key in restored) S.settings[key] = restored[key];
+        providerConfig.restore(S.settings, restored);
+        ai.reset(); saveSettings();
         for (const name of Object.keys(promptDrafts)) delete promptDrafts[name];
       }
       if (prefs.quizCfg) { Object.assign(S.quizCfg, prefs.quizCfg); saveQuizCfg(); }
@@ -1209,7 +1107,7 @@ document.addEventListener('keydown', ev => {
 load().then(() => {
   render();
   checkBridge().then(() => {
-    if (S.settings.provider === 'bridge' && S.settings.autoConnect && S.codexAvailable && S.ready == null && !['welcome', 'connect'].includes(S.view)) void recheck();
+    if (S.settings.provider === 'bridge' && S.settings.autoConnect && ai.status.codexAvailable && ai.status.ready == null && !['welcome', 'connect'].includes(S.view)) void recheck();
   });
   setInterval(() => { if (!document.hidden || notebookStore.pendingBackup) void checkBridge(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkBridge(); });

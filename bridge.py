@@ -16,7 +16,10 @@ from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+from wordy.assets import BrowserAssets
+
 HERE = Path(__file__).resolve().parent
+ASSETS = BrowserAssets(HERE)
 LEGACY = not getattr(sys, 'frozen', False) and (HERE / 'vocab.json').is_file()
 support = Path.home() / ('Library/Application Support' if sys.platform == 'darwin' else '.local/share')
 APP_DATA = support / ('Wordy' if sys.platform == 'darwin' else 'wordy')
@@ -144,23 +147,12 @@ class H(BaseHTTPRequestHandler):
         if path == '/status':
             return self.respond(200, dict(STATE, bridge=True, models=MODELS, dataFile=str(DATA),
                                           codexAvailable=bool(codex_path())))
-        if path in ('/docs/ai-setup.md', '/docs/ai-setup.zh-CN.md'):
-            lang = 'zh-CN' if 'zh-CN' in path else 'en'
-            fragment = (HERE / path[1:]).read_text(encoding='utf-8')
-            title = 'Wordy · 连接 AI' if lang == 'zh-CN' else 'Wordy · AI setup'
-            html = (f'<!doctype html><html lang="{lang}"><meta charset="utf-8"><title>{title}</title>'
-                    '<meta name="viewport" content="width=device-width, initial-scale=1">'
-                    '<link rel="stylesheet" href="/styles.css"><main class="setup-guide">' + fragment + '</main></html>')
-            return self.respond(200, html.encode(), 'text/html')
         if path == '/vocab.json':
             data = vocabulary()
             return self.respond(200, data, etag=revision(data))
-        assets = {'/': ('index.html', 'text/html'), '/index.html': ('index.html', 'text/html'),
-                  '/styles.css': ('styles.css', 'text/css'), '/lib.js': ('lib.js', 'text/javascript'),
-                  '/app.js': ('app.js', 'text/javascript'), '/assets/icon.svg': ('assets/icon.svg', 'image/svg+xml')}
-        if path in assets:
-            file, mime = assets[path]
-            return self.respond(200, (HERE / file).read_bytes(), mime)
+        asset = ASSETS.read(path)
+        if asset is not None:
+            return self.respond(200, *asset)
         self.respond(404, {'error': 'Page not found.'})
 
     def do_POST(self):

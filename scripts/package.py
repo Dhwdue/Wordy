@@ -9,7 +9,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
-FILES = ('index.html', 'styles.css', 'lib.js', 'app.js', 'assets/icon.svg', 'docs/ai-setup.md', 'docs/ai-setup.zh-CN.md')
+# This script is also run directly, with scripts/ as Python's import root.
+sys.path.insert(0, str(ROOT))
+from wordy.assets import BrowserAssets
 
 
 def main():
@@ -30,7 +32,7 @@ def main():
         args = [sys.executable, '-m', 'PyInstaller', '--windowed', '--onedir', '--name', 'Wordy',
                 '--osx-bundle-identifier', 'app.wordy.notebook', '--icon', str(tmp / 'Wordy.icns'),
                 '--workpath', str(tmp / 'build'), '--specpath', work, '--distpath', str(tmp / 'dist')]
-        for file in FILES:
+        for file in BrowserAssets(ROOT):
             args.extend(['--add-data', str(ROOT / file) + ':' + str(Path(file).parent)])
         args.extend(['--add-data', str(ROOT / 'LICENSE') + ':licenses/wordy'])
         python_license = Path(sysconfig.get_path('stdlib')) / 'LICENSE.txt'

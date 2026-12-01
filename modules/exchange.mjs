@@ -45,15 +45,15 @@ function fromCSV(text, entries, day = today()) {
   for (const r of rows.slice(1)) {
     const g = n => (col(n) >= 0 ? r[col(n)] || '' : '').trim();
     if (!g('phrase')) continue;
-    const entry = entryDraft({
+    const { srs, ...entry } = entryDraft({
       phrase: g('phrase'), meaning: g('meaning'), category: CATS.some(c => c.key === g('category')) ? g('category') : 'spoken',
       use: usageRank(g('use')), note: g('note'), example: g('example1') || g('example'), example2: g('example2'),
     }, g('added') || day);
     entry.flag = g('need_work') === 'true';
     entry.star = g('starred') === 'true';
-    entry.srs.hits = Math.max(0, parseInt(g('hits'), 10) || 0);
-    entry.srs.misses = Math.max(0, parseInt(g('misses'), 10) || 0);
-    out.push({ id: nextId++, ...entry });
+    srs.hits = Math.max(0, parseInt(g('hits'), 10) || 0);
+    srs.misses = Math.max(0, parseInt(g('misses'), 10) || 0);
+    out.push({ id: nextId++, ...entry, srs });
   }
   return { entries: out, lines: [] };
 }

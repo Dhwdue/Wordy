@@ -26,3 +26,10 @@ test('legacy backups keep their normalized SRS field order for file round trips'
   const [entry] = readNotebook({ entries: [{ id: 1, phrase: 'one', srs: { due: null, interval: 4 } }] });
   assert.equal(JSON.stringify(entry.srs), '{"interval":4,"hits":0,"misses":0,"due":null}');
 });
+
+test('CSV entries serialize in the same field order as released backups', () => {
+  const result = fromCSV('phrase,meaning,category,starred,need_work,misses,hits\ncheck in,notify,work,true,true,2,3', [], '2026-12-01');
+  assert.equal(JSON.stringify(result.entries[0]),
+    '{"id":1,"phrase":"check in","meaning":"notify","category":"work","topic":"","use":3,"note":"",' +
+    '"ex1":"","ex2":"","added":"2026-12-01","flag":true,"star":true,"srs":{"interval":0,"due":null,"misses":2,"hits":3}}');
+});

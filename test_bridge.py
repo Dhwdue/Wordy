@@ -1,4 +1,5 @@
 import http.client
+from concurrent.futures import ThreadPoolExecutor
 import json
 import io
 from pathlib import Path
@@ -44,6 +45,22 @@ class HttpContractTest(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
         self.addCleanup(self.conn.close)
+
+    def test_parallel_browser_resources_can_load_on_first_visit(self):
+        urls = ['/index.html', '/app.js', '/lib.js', '/runtime-defaults.json',
+                '/styles.css', '/assets/icon.svg', '/docs/ai-setup.md', '/docs/ai-setup.zh-CN.md'] * 2
+        start = threading.Barrier(len(urls))
+        def visit(url):
+            conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+            try:
+                start.wait(timeout=5)
+                conn.request('GET', url)
+                response = conn.getresponse()
+                return response.status, bool(response.read())
+            finally:
+                conn.close()
+        with ThreadPoolExecutor(max_workers=len(urls)) as pool:
+            self.assertEqual(list(pool.map(visit, urls)), [(200, True)] * len(urls))
 
     def test_status_and_codex_route_contracts(self):
         self.conn.request('GET', '/status')

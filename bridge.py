@@ -18,6 +18,8 @@ from wordy.notebook import NotebookFile
 
 
 class WordyServer(ThreadingHTTPServer):
+    # A cold browser tab opens the whole native module graph in a burst.
+    request_queue_size = 64
     daemon_threads = False
 
     def __init__(self, address, notebook, assets, codex):

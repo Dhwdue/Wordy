@@ -2,7 +2,7 @@ import { $, esc } from './ui.mjs';
 import { spk } from './speech.mjs';
 import { entryDraft, appendEntry, findDup, label } from './notebook.mjs';
 import { parseAI, parseStory, parseQuiz } from './prompts.mjs';
-import { pickSession } from './study.mjs';
+import { hasStudyScope, pickSession } from './study.mjs';
 import { QuizSession, LearnSession } from './study-session.mjs';
 import { studyLabel, setupHTML, quizHTML, learnHTML } from './study-view.mjs';
 
@@ -126,6 +126,8 @@ export function createStudyScreen({ entries, configs, persist, ask, configured, 
   function option(field, category) {
     const learn = view() === 'lsetup';
     const cfg = learn ? configs.learn : configs.quiz;
+    if (field === 'all' && !hasStudyScope(cfg)) return;
+    pending = null;
     if (field === 'all') Object.assign(cfg, { cats: [], flag: false, due: false, star: false });
     else if (field === 'cat') cfg.cats = cfg.cats.includes(category) ? cfg.cats.filter(c => c !== category) : [...cfg.cats, category];
     else cfg[field] = !cfg[field];
@@ -152,9 +154,12 @@ export function createStudyScreen({ entries, configs, persist, ask, configured, 
     selectSegment(kind, value) {
       if (kind !== 'qn' && kind !== 'ln' && kind !== 'qsrc') return;
       const cfg = kind === 'ln' ? configs.learn : configs.quiz;
-      if (kind === 'qsrc') cfg.src = value;
-      else cfg.n = +value;
+      const key = kind === 'qsrc' ? 'src' : 'n';
+      const next = key === 'src' ? value : +value;
+      if (cfg[key] === next) return;
+      cfg[key] = next;
       persist(kind === 'ln' ? 'learnCfg' : 'quizCfg', cfg);
+      if (pending) { pending = null; render(); }
     },
     click(target, button) {
       const route = view(), id = button?.id;

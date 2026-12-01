@@ -14,7 +14,7 @@ module.exports = async function checkAIStudy(page) {
 
   const endpoint = 'https://api.openai.com/v1/chat/completions';
   let storyMode = 'ok', stories = 0, translations = 0, quizzes = 0, quizError = false;
-  let releaseTranslation, releaseStory;
+  let releaseTranslation, releaseStory, finishQuiz, heldQuiz;
   const firstTranslation = new Promise(resolve => { releaseTranslation = resolve; });
   const heldStory = new Promise(resolve => { releaseStory = resolve; });
   let storyWords, quizWords;
@@ -39,6 +39,7 @@ module.exports = async function checkAIStudy(page) {
     } else if (prompt.startsWith('Write one new fill-in-the-blank')) {
       quizzes++;
       quizWords = [...prompt.matchAll(/^- (.*?) \(/gm)].map(match => match[1]);
+      if (heldQuiz) await heldQuiz;
       text = quizError ? 'no quiz' : JSON.stringify(quizWords.map((phrase, i) => ({
         phrase, sentence: `Question ${i + 1}: use ______ here.`,
       })));
@@ -100,10 +101,35 @@ module.exports = async function checkAIStudy(page) {
     releaseStory(); await cancelled;
     await page.waitForFunction(() => !document.querySelector('#conn').textContent.includes('Working'));
     assert.equal(await page.locator('#review').isVisible(), true);
+    // Changing the controls on the *same* setup screen also retires that request.
+    // Clicking the current option again must leave the running request alone.
+    await page.locator('#quizbtn').click();
+    quizError = false;
+    for (const setting of ['scope', 'count', 'source']) {
+      await page.locator('[data-f="all"]').click();
+      await page.locator('[data-seg="qn"] [data-v="5"]').click();
+      await page.locator('[data-seg="qsrc"] [data-v="ai"]').click();
+      heldQuiz = new Promise(resolve => { finishQuiz = resolve; });
+      const started = page.waitForRequest(endpoint);
+      await page.locator('#qstart').click(); await started;
+      await page.locator('[data-f="all"]').click();
+      await page.locator('[data-seg="qn"] [data-v="5"]').click();
+      assert.equal(await page.locator('#qstart').textContent(), 'Writing questions…');
+      const control = setting === 'scope' ? '[data-f="cat"][data-c="spoken"]'
+        : setting === 'count' ? '[data-seg="qn"] [data-v="10"]' : '[data-seg="qsrc"] [data-v="examples"]';
+      await page.locator(control).click();
+      assert.equal(await page.locator('#qstart').textContent(), 'Start', 'retire stale ' + setting);
+      const finished = page.waitForResponse(endpoint);
+      finishQuiz(); await finished; heldQuiz = null;
+      await page.waitForFunction(() => !document.querySelector('#conn').textContent.includes('Working'));
+      assert.equal(await page.locator('#qstart').isVisible(), true);
+    }
+    await page.keyboard.press('Escape');
+    await page.locator('#review').waitFor();
     assert.equal(stories, 3);
-    assert.equal(quizzes, 2);
+    assert.equal(quizzes, 5);
   } finally {
-    releaseTranslation(); releaseStory();
+    releaseTranslation(); releaseStory(); finishQuiz?.();
     await page.unroute(endpoint);
     page.off('dialog', remember);
   }

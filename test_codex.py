@@ -98,6 +98,30 @@ class CodexTest(unittest.TestCase):
             self.assertIn('Sign-in did not finish', status['error'])
             self.assertEqual(cli.call_count, 2)
 
+    def test_late_answer_does_not_replace_a_newer_connection_failure(self):
+        started = threading.Event()
+        finish = threading.Event()
+        def run(args, prompt, timeout):
+            if prompt == 'older':
+                started.set()
+                finish.wait(3)
+                return 0, 'older answer', ''
+            return 1, '', 'ERROR: reconnect failed'
+        with patch.object(self.cli, '_run', side_effect=run):
+            older = []
+            thread = threading.Thread(target=lambda: older.append(self.cli.request('older')))
+            thread.start()
+            try:
+                self.assertTrue(started.wait(3))
+                _, failure = self.cli.request('newer', probe=True)
+            finally:
+                finish.set()
+                thread.join(5)
+            self.assertEqual(older[0][0], 'older answer')
+            self.assertTrue(older[0][1]['ready'])
+            self.assertFalse(failure['ready'])
+            self.assertEqual(self.cli.status()['error'], failure['error'])
+
     def test_stop_ends_a_running_child_and_rejects_another(self):
         executable = self.work / '.local/bin/codex'
         executable.parent.mkdir(parents=True)

@@ -29,6 +29,7 @@ class Codex:
         self._env['PATH'] = os.pathsep.join([str(home / '.local/bin'), '/opt/homebrew/bin',
                                              '/usr/local/bin', self._env.get('PATH', '')])
         self._lock = threading.Lock()
+        self._latest_request = None
         self._sessions = set()
         self._stopping = False
 
@@ -68,6 +69,9 @@ class Codex:
 
     def request(self, prompt, model=None, *, probe=False, sign_in=False):
         """Return an answer (None on failure) and the status of this exact request."""
+        ticket = object()
+        with self._lock:
+            self._latest_request = ticket
         model = self._automatic if model == self._automatic else self._default
         try:
             if probe and sign_in:
@@ -92,8 +96,10 @@ class Codex:
             message = 'The request timed out. Try connecting again.' if isinstance(error, subprocess.TimeoutExpired) else str(error)
             answer = None
             status = {'ready': False, 'model': model, 'error': message[:300]}
-        self._status = status
-        return answer, status.copy()
+        with self._lock:
+            if self._latest_request is ticket:
+                self._status = status.copy()
+        return answer, status
 
     def stop(self):
         """Stop active process groups and reject workers started during shutdown."""

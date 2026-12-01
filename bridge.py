@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Serve one local vocabulary notebook and optional Codex requests."""
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -118,11 +119,14 @@ def main():
             server = WordyServer(('127.0.0.1', config.port), NotebookFile(config.notebook, defaults['notebookVersion']), BrowserAssets(root), codex)
         except OSError:
             try:
-                with urllib.request.urlopen(config.url + '/status', timeout=2) as r:
-                    existing = json.load(r)
-            except (OSError, ValueError):
+                # The packaged runtime can reach loopback without initializing proxies or HTTPS.
+                with closing(HTTPConnection('127.0.0.1', config.port, timeout=2)) as connection:
+                    connection.request('GET', '/status')
+                    response = connection.getresponse()
+                    existing = json.load(response) if response.status == 200 else {}
+            except (HTTPException, OSError, ValueError):
                 existing = {}
-            if existing.get('bridge') and existing.get('dataFile', str(config.notebook) if config.source_notebook else '') == str(config.notebook):
+            if isinstance(existing, dict) and existing.get('bridge') and existing.get('dataFile', str(config.notebook) if config.source_notebook else '') == str(config.notebook):
                 if '--no-open' not in sys.argv:
                     webbrowser.open(config.url)
                 return

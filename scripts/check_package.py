@@ -56,6 +56,14 @@ def main():
                     conn.close()
                     time.sleep(.05)
             assert status['bridge'] and Path(status['dataFile']) == notebook
+            # A second launch must find the running notebook even in the frozen runtime.
+            stub_bin = tmp / 'bin'
+            stub_bin.mkdir()
+            (stub_bin / 'osascript').symlink_to('/usr/bin/true')
+            reopen = subprocess.run([str(app / 'Contents/MacOS/wordy-server'), '--no-open'],
+                                    env=dict(env, PATH=str(stub_bin) + os.pathsep + env['PATH']),
+                                    capture_output=True, text=True, timeout=10)
+            assert reopen.returncode == 0, reopen.stderr
             for url in ['/', *('/' + name for name in assets)]:
                 conn.request('GET', url)
                 response = conn.getresponse()

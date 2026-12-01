@@ -17,9 +17,11 @@ class ReopenTest(unittest.TestCase):
         for path in (str(config.notebook), '/different/notebook.json'):
             with self.subTest(path=path), patch.object(bridge.LaunchConfig, 'load', return_value=config), \
                     patch.object(bridge, 'WordyServer', side_effect=OSError('in use')), \
-                    patch.object(bridge.urllib.request, 'urlopen', return_value=io.BytesIO(
-                        json.dumps({'bridge': True, 'dataFile': path}).encode())), \
+                    patch.object(bridge, 'HTTPConnection') as connect, \
                     patch.object(bridge.webbrowser, 'open') as open_tab:
+                response = io.BytesIO(json.dumps({'bridge': True, 'dataFile': path}).encode())
+                response.status = 200
+                connect.return_value.getresponse.return_value = response
                 if path == str(config.notebook):
                     bridge.main()
                     open_tab.assert_called_once_with('http://localhost:9182')
@@ -27,6 +29,8 @@ class ReopenTest(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, 'Port 9182 is in use'):
                         bridge.main()
                     open_tab.assert_not_called()
+                connect.assert_called_once_with('127.0.0.1', 9182, timeout=2)
+                connect.return_value.request.assert_called_once_with('GET', '/status')
 
 
 class HttpContractTest(unittest.TestCase):

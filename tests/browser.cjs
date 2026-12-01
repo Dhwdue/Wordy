@@ -37,9 +37,10 @@ async function run() {
     assert.equal(status?.dataFile, notebook);
     browser = await chromium.launch({ executablePath: process.env.WORDY_CHROME || undefined });
     const context = await browser.newContext({ reducedMotion: 'reduce' });
+    context.setDefaultTimeout(10000);
     const errors = [];
     context.on('page', page => {
-      page.on('pageerror', e => errors.push(e.message));
+      page.on('pageerror', e => { errors.push(e.message); console.error(e); });
       page.on('dialog', d => d.accept());
     });
     // All real vocabulary stays on the user's machine. This test only uses invented words.

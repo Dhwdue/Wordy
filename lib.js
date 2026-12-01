@@ -614,34 +614,21 @@ Does it sound natural in writing?
     return j;
   }
 
+  // modules/theme.mjs
+  var ACCENTS = { blue: ["#0071e3", "#0a84ff"], orange: ["#c2570f", "#ff9f0a"], green: ["#1e7a3c", "#30d158"], purple: ["#6b3fb8", "#bf5af2"], teal: ["#0a7b8c", "#5ac8e0"] };
+  var HLS = { yellow: ["#fff3a3", "#3d3400", "#8a7a1e", "#fff8d6"], orange: ["#ffd8b0", "#5a3410", "#a2601f", "#fff1e0"], green: ["#cdf1c9", "#1f4a28", "#3f8a4c", "#e8ffe8"], pink: ["#ffcfe0", "#6b2340", "#a85578", "#ffe8f0"], blue: ["#cfe3ff", "#1f3a66", "#3d6fb8", "#e6f0ff"] };
+
   // modules/portable-preferences.mjs
-  function notebookPreferences(source) {
+  function portablePreferences(source, providers2) {
     if (!source || typeof source !== "object" || Array.isArray(source)) throw new Error("Invalid notebook preferences.");
     const result = {};
     if (source.settings) {
-      const s = source.settings, settings = { prompts: {}, profiles: {} };
-      const choices = {
-        provider: ["bridge", "openai", "anthropic", "custom"],
-        openAIMethod: ["bridge", "openai"],
-        bridgeModel: ["default", "gpt-6.1-terra"],
-        accent: ["blue", "orange", "green", "purple", "teal"],
-        hl: ["yellow", "orange", "green", "pink", "blue"]
-      };
-      for (const [key, values] of Object.entries(choices)) if (values.includes(s[key])) settings[key] = s[key];
+      const s = source.settings, settings = { ...providers2.portable(s), prompts: {} };
+      if (Object.hasOwn(ACCENTS, s.accent)) settings.accent = s.accent;
+      if (Object.hasOwn(HLS, s.hl)) settings.hl = s.hl;
       if (Number.isSafeInteger(s.reviewCount) && s.reviewCount > 0) settings.reviewCount = reviewCount(s.reviewCount);
-      if (typeof s.base === "string") {
-        let url;
-        try {
-          url = new URL(s.base);
-        } catch {
-        }
-        if (url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash) settings.base = s.base;
-      }
       for (const name of Object.keys(prompts)) {
         if (typeof s.prompts?.[name] === "string") settings.prompts[name] = s.prompts[name];
-      }
-      for (const provider of ["openai", "anthropic", "custom"]) {
-        if (typeof s.profiles?.[provider]?.model === "string") settings.profiles[provider] = { model: s.profiles[provider].model };
       }
       result.settings = settings;
     }
@@ -663,6 +650,120 @@ Does it sound natural in writing?
     if (Array.isArray(source.reviewHistory)) result.reviewHistory = source.reviewHistory.filter((k) => typeof k === "string");
     return result;
   }
+
+  // modules/provider-config.mjs
+  function createProviderConfig(codex2) {
+    const vendors = [["openai", "OpenAI"], ["anthropic", "Anthropic"], ["custom", "Local / other"]];
+    const methods = [["bridge", "Codex sign-in"], ["openai", "API key"]];
+    const codexModels = [[codex2.defaultModel, codex2.defaultLabel], [codex2.automaticModel, "Automatic"]];
+    const hostedModels = { openai: codex2.defaultModel, anthropic: "claude-haiku-4-5" };
+    const profiles = vendors.map(([id]) => id);
+    const providers2 = /* @__PURE__ */ new Set(["bridge", ...profiles]);
+    function profile(settings) {
+      var _a, _b;
+      return (_a = settings.profiles)[_b = settings.provider] || (_a[_b] = {
+        model: hostedModels[settings.provider] || "",
+        key: ""
+      });
+    }
+    return {
+      codex: codex2,
+      vendors,
+      methods,
+      codexModels,
+      profile,
+      isOpenAI: (provider) => methods.some(([id]) => id === provider),
+      defaults() {
+        return { provider: "bridge", profiles: {}, base: "http://localhost:11434/v1", bridgeModel: codex2.defaultModel };
+      },
+      migrate(settings, legacyPort = false) {
+        const object = (value) => value && typeof value === "object" && !Array.isArray(value);
+        let writeBack = false;
+        if (!object(settings.profiles)) settings.profiles = {};
+        for (const id of profiles) {
+          const saved = settings.profiles[id];
+          if (!object(saved)) {
+            delete settings.profiles[id];
+            continue;
+          }
+          if (typeof saved.key !== "string") saved.key = "";
+          if (typeof saved.model !== "string") saved.model = "";
+        }
+        if (!providers2.has(settings.provider) && settings.provider !== "offline") settings.provider = "bridge";
+        if (typeof settings.base !== "string") settings.base = this.defaults().base;
+        if (!codexModels.some(([id]) => id === settings.bridgeModel)) settings.bridgeModel = codex2.defaultModel;
+        if (!methods.some(([id]) => id === settings.openAIMethod)) delete settings.openAIMethod;
+        if (settings.bridgeModel === codex2.automaticModel && !settings.modelChosen) settings.bridgeModel = codex2.defaultModel;
+        if ("key" in settings || "model" in settings) {
+          if (profiles.includes(settings.provider)) {
+            Object.assign(profile(settings), {
+              key: typeof settings.key === "string" ? settings.key : "",
+              model: typeof settings.model === "string" ? settings.model : ""
+            });
+          }
+          delete settings.key;
+          delete settings.model;
+          writeBack = true;
+        }
+        if (settings.provider === "offline") {
+          settings.provider = "bridge";
+          settings.autoConnect = false;
+          writeBack = true;
+        }
+        if (typeof settings.autoConnect !== "boolean") settings.autoConnect = legacyPort;
+        for (const [provider, model] of Object.entries(hostedModels)) {
+          const saved = settings.profiles[provider];
+          if (saved && !saved.model) saved.model = model;
+        }
+        return writeBack;
+      },
+      // This allowlist applies to imports and exports alike. API keys and
+      // credential-bearing URLs must never cross the portable backup interface.
+      portable(settings) {
+        const result = { profiles: {} };
+        if (providers2.has(settings.provider)) result.provider = settings.provider;
+        if (methods.some(([id]) => id === settings.openAIMethod)) result.openAIMethod = settings.openAIMethod;
+        if (codexModels.some(([id]) => id === settings.bridgeModel)) result.bridgeModel = settings.bridgeModel;
+        if (typeof settings.base === "string") {
+          let url;
+          try {
+            url = new URL(settings.base);
+          } catch {
+          }
+          if (url && ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash) {
+            result.base = settings.base;
+          }
+        }
+        for (const provider of profiles) {
+          const model = settings.profiles?.[provider]?.model;
+          if (typeof model === "string") result.profiles[provider] = { model };
+        }
+        return result;
+      },
+      restore(settings, portable) {
+        if (portable.base && portable.base !== settings.base && settings.profiles.custom) settings.profiles.custom.key = "";
+        for (const key of ["provider", "openAIMethod", "bridgeModel", "base"]) {
+          if (key in portable) settings[key] = portable[key];
+        }
+        if (portable.bridgeModel) settings.modelChosen = true;
+        for (const [provider, imported] of Object.entries(portable.profiles)) {
+          settings.profiles[provider] = { ...settings.profiles[provider], model: imported.model };
+        }
+      }
+    };
+  }
+
+  // modules/runtime-defaults.mjs
+  var codex = {
+    "defaultModel": "gpt-6.1-terra",
+    "defaultLabel": "6.1 Terra Med",
+    "automaticModel": "default",
+    "reasoningEffort": "medium"
+  };
+
+  // scripts/library-entry.mjs
+  var providers = createProviderConfig(codex);
+  var notebookPreferences = (source) => portablePreferences(source, providers);
   return __toCommonJS(library_entry_exports);
 })();
 if (typeof module !== 'undefined') module.exports = Vocab;

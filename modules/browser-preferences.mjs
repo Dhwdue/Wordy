@@ -1,0 +1,81 @@
+import { defaultTheme } from './theme.mjs';
+
+// These names and encodings are shared with released Mac app versions.
+const storageNames = { quizCfg: 'quiz', learnCfg: 'learn', reviewHistory: 'review' };
+const storageKey = name => 'vocab.' + (storageNames[name] ?? name);
+
+export function createBrowserPreferences(storage, { providers, reviewCount, portablePreferences }) {
+  const notebookDefaults = () => ({ prompts: {}, reviewCount: reviewCount(), ...defaultTheme });
+
+  function readJSON(name) {
+    try { return JSON.parse(storage.getItem(storageKey(name))); }
+    catch { return null; } // A damaged local setting should not hide the notebook file.
+  }
+
+  function persist(name, value) {
+    const raw = name === 'side' || name === 'showEx' ? (value ? '1' : '0') : JSON.stringify(value);
+    if (name === 'reviewHistory') {
+      try { storage.setItem(storageKey(name), raw); }
+      catch { /* A full browser store still permits an in-memory shuffle. */ }
+    } else storage.setItem(storageKey(name), raw);
+  }
+
+  return {
+    read({ wide, legacyPort }) {
+      const storedSettings = readJSON('settings');
+      const local = portablePreferences({
+        settings: storedSettings, quizCfg: readJSON('quizCfg'), learnCfg: readJSON('learnCfg'),
+        chatPos: readJSON('chatPos'), fabPos: readJSON('fabPos'), reviewHistory: readJSON('reviewHistory'),
+      });
+      const defaults = notebookDefaults();
+      const settings = Object.assign({}, defaults, providers.defaults(), storedSettings);
+      for (const name of Object.keys(defaults)) settings[name] = local.settings?.[name] ?? defaults[name];
+      if (providers.migrate(settings, legacyPort)) persist('settings', settings);
+      const studyDefaults = () => ({ n: 10, cats: [], flag: false, due: false, star: false });
+      const sidebar = storage.getItem(storageKey('side'));
+      return {
+        settings,
+        quizCfg: { ...studyDefaults(), src: 'examples', ...local.quizCfg },
+        learnCfg: { ...studyDefaults(), ...local.learnCfg },
+        showEx: storage.getItem(storageKey('showEx')) !== '0',
+        side: sidebar === null ? wide : sidebar === '1',
+        reviewHistory: local.reviewHistory ?? [], chatPos: local.chatPos ?? null, fabPos: local.fabPos ?? null,
+      };
+    },
+    persist,
+    firstView(notebook) {
+      if (!notebook.entries.length && (notebook.newNotebook === true || !storage.getItem('vocab.started'))) return 'welcome';
+      return storage.getItem('vocab.aiSetupPending') ? 'connect' : 'ledger';
+    },
+    markStarted(setupAI) {
+      storage.setItem('vocab.started', '1');
+      if (setupAI) storage.setItem('vocab.aiSetupPending', '1');
+    },
+    finishSetup() { storage.removeItem('vocab.aiSetupPending'); },
+    restore(state, imported) {
+      // The caller supplies already-validated portable preferences, never credentials.
+      state.reviewHistory = imported?.reviewHistory ?? [];
+      persist('reviewHistory', state.reviewHistory);
+      if (!imported) return;
+      if (imported.settings) {
+        providers.restore(state.settings, imported.settings);
+        for (const name of Object.keys(notebookDefaults())) {
+          if (Object.hasOwn(imported.settings, name)) state.settings[name] = imported.settings[name];
+        }
+        persist('settings', state.settings);
+      }
+      for (const name of ['quizCfg', 'learnCfg']) {
+        if (imported[name]) {
+          Object.assign(state[name], imported[name]);
+          persist(name, state[name]);
+        }
+      }
+      for (const name of ['showEx', 'side', 'chatPos', 'fabPos']) {
+        if (Object.hasOwn(imported, name)) {
+          state[name] = imported[name];
+          persist(name, state[name]);
+        }
+      }
+    },
+  };
+}

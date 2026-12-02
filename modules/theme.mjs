@@ -3,4 +3,5 @@ export const themeChoices = {
   accent: ['blue', 'orange', 'green', 'purple', 'teal'],
   hl: ['yellow', 'orange', 'green', 'pink', 'blue'],
 };
-export const themeDefaults = { accent: 'green', hl: 'yellow' };
+export const textSizes = [90, 100, 115, 130, 150, 175, 200];
+export const themeDefaults = { accent: 'green', hl: 'yellow', textSize: 100 };

@@ -1,10 +1,10 @@
 import { $, esc } from './ui.mjs';
 import { prompts } from './prompts.mjs';
 import { MAX_REVIEW_COUNT, reviewCount } from './study.mjs';
-import { themeChoices } from './theme.mjs';
+import { themeChoices, themeDefaults, textSizes } from './theme.mjs';
 
 // Draft instructions live only in this panel until an explicit save succeeds.
-export function createSettingsPanel({ main, settings, persist, render, reviewChanged }) {
+export function createSettingsPanel({ main, settings, persist, render, reviewChanged, applyTextScale }) {
   const promptDrafts = {};
   let promptName = 'entry', promptOpen = false, toastTimer;
   function notify(message) {
@@ -12,9 +12,18 @@ export function createSettingsPanel({ main, settings, persist, render, reviewCha
     toast.hidden = false; toast.textContent = message;
     toastTimer = setTimeout(() => { toast.hidden = true; }, 2500);
   }
-  function refreshTheme() {
+  function refreshAppearance() {
     document.documentElement.dataset.accent = settings.accent;
     document.documentElement.dataset.hl = settings.hl;
+    applyTextScale(settings.textSize / 100);
+  }
+
+  function setTextSize(size) {
+    if (size === settings.textSize) return;
+    try { persist({ ...settings, textSize: size }); }
+    catch { return notify('Couldn’t save the text size.'); }
+    settings.textSize = size;
+    applyTextScale(size / 100);
   }
 
   function promptFields(name) {
@@ -32,6 +41,8 @@ export function createSettingsPanel({ main, settings, persist, render, reviewCha
       `<button type="button" data-${kind}="${name}" aria-pressed="${s[kind] === name}" title="${name}"></button>`).join('')}</div>`;
     return `<div class="top">${expand}<h2>Settings</h2></div>
     <div class="set glass">
+      <label for="text-size">Text size</label><select class="pop" id="text-size">${textSizes.map(size =>
+        `<option value="${size}" ${s.textSize === size ? 'selected' : ''}>${size}%</option>`).join('')}</select>
       <span>Theme color</span>${swatches('accent', 'Theme color')}
       <span>Need-work color</span>${swatches('hl', 'Need-work color')}
       <label for="review-count">Words per card set</label><input class="field" id="review-count" type="number" inputmode="numeric" min="1" max="${MAX_REVIEW_COUNT}" step="1" value="${s.reviewCount}">
@@ -50,8 +61,8 @@ export function createSettingsPanel({ main, settings, persist, render, reviewCha
   main.addEventListener('click', event => {
     const b = event.target.closest('button');
     if (!b) return;
-    if (b.dataset.accent) { settings.accent = b.dataset.accent; persist(settings); refreshTheme(); return render(); }
-    if (b.dataset.hl) { settings.hl = b.dataset.hl; persist(settings); refreshTheme(); return render(); }
+    if (b.dataset.accent) { settings.accent = b.dataset.accent; persist(settings); refreshAppearance(); return render(); }
+    if (b.dataset.hl) { settings.hl = b.dataset.hl; persist(settings); refreshAppearance(); return render(); }
     if (b.id === 'prompt-reset') {
       const field = $('#prompt-text');
       field.value = prompts[promptName].template; field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -78,6 +89,10 @@ export function createSettingsPanel({ main, settings, persist, render, reviewCha
   });
   main.addEventListener('change', event => {
     const t = event.target;
+    if (t.id === 'text-size') {
+      setTextSize(Number(t.value));
+      t.value = settings.textSize;
+    }
     if (t.id === 'prompt-kind') {
       promptName = t.value; $('#prompt-fields').innerHTML = promptFields(promptName);
     }
@@ -92,7 +107,13 @@ export function createSettingsPanel({ main, settings, persist, render, reviewCha
   });
   return {
     html,
-    refreshTheme,
+    refreshAppearance,
+    adjustTextSize(step) {
+      const index = textSizes.indexOf(settings.textSize);
+      setTextSize(step ? textSizes[Math.max(0, Math.min(index + step, textSizes.length - 1))] : themeDefaults.textSize);
+      const control = $('#text-size');
+      if (control) control.value = settings.textSize;
+    },
     get hasDraft() {
       return Object.entries(promptDrafts).some(([name, value]) => value !== (settings.prompts[name] || prompts[name].template));
     },
@@ -102,7 +123,7 @@ export function createSettingsPanel({ main, settings, persist, render, reviewCha
     },
     restored() {
       for (const name of Object.keys(promptDrafts)) delete promptDrafts[name];
-      refreshTheme();
+      refreshAppearance();
     },
   };
 }

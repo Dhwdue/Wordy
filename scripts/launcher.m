@@ -174,6 +174,10 @@ typedef void (^Reply)(id, NSString *);
             if (!written) [NSApp presentError:error];
             reply(@(written), nil);
         }];
+    } else if ([operation isEqual:@"text-scale"]) {
+        NSNumber *scale = request[@"scale"];
+        if ([scale isKindOfClass:NSNumber.class] && scale.doubleValue > 0) self.web.pageZoom = scale.doubleValue;
+        reply(@YES, nil);
     } else if ([operation isEqual:@"quit"]) {
         reply(@YES, nil);
         dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
@@ -250,6 +254,11 @@ typedef void (^Reply)(id, NSString *);
     return NO;
 }
 
+- (void)adjustTextSize:(NSMenuItem *)sender {
+    [self.web callAsyncJavaScript:@"window.wordyAdjustTextSize?.(step)" arguments:@{@"step":@(sender.tag)}
+                          inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+}
+
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     if (!self.web || self.web.loading) return NSTerminateNow;
     [self.web callAsyncJavaScript:@"return window.wordyCanQuit ? await window.wordyCanQuit() : true;"
@@ -290,6 +299,19 @@ int main(int argc, const char *argv[]) {
         [edit.submenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
         [edit.submenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
         [menu addItem:edit];
+        NSMenuItem *view = [NSMenuItem new];
+        view.submenu = [[NSMenu alloc] initWithTitle:@"View"];
+        for (NSArray *item in @[@[@"Zoom In", @"+", @1], @[@"Zoom Out", @"-", @(-1)], @[@"Actual Size", @"0", @0],
+                                 @[@"Zoom In", @"=", @1]]) {
+            NSMenuItem *zoom = [view.submenu addItemWithTitle:item[0] action:@selector(adjustTextSize:) keyEquivalent:item[1]];
+            zoom.target = delegate;
+            zoom.tag = [item[2] integerValue];
+            if ([item[1] isEqual:@"="]) {
+                zoom.hidden = YES;
+                zoom.allowsKeyEquivalentWhenHidden = YES;
+            }
+        }
+        [menu addItem:view];
         app.mainMenu = menu;
         [app run];
     }

@@ -36,6 +36,13 @@ module.exports = async function checkAppearance(page) {
   assert.notDeepEqual(colors[0], colors[1]);
   await accent.focus(); await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'solid');
+  const textSize = page.getByLabel('Text size', { exact: true });
+  await textSize.selectOption('130');
+  assert.equal(await page.locator('html').evaluate(el => Number(getComputedStyle(el).zoom)), 1.3);
+  await page.reload();
+  await page.locator('#gear').click();
+  assert.equal(await textSize.inputValue(), '130');
+  await textSize.selectOption('100');
   await page.locator('#gear').click();
 
   for (const width of [375, 320]) {

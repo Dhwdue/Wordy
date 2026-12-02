@@ -81,7 +81,7 @@ test('portable restore preserves model/profile identity, excludes API keys, and 
 test('the Mac preview imports saved prompts once, then keeps edits made in the app', () => {
   const f = fixture();
   const browser = { settings: {
-    provider: 'bridge', autoConnect: true, accent: 'green', reviewCount: 3,
+    provider: 'bridge', autoConnect: true, accent: 'green', reviewCount: 3, textSize: 150,
     prompts: { entry: 'Explain {{text}} in two lines.' },
   }, quizCfg: { n: 5, cats: ['slang'] }, showEx: false };
   f.store.migrateOnce(f.read(), browser);
@@ -89,6 +89,7 @@ test('the Mac preview imports saved prompts once, then keeps edits made in the a
   assert.deepEqual(app.settings.prompts, browser.settings.prompts);
   assert.equal(app.settings.accent, 'green');
   assert.equal(app.settings.reviewCount, 3);
+  assert.equal(app.settings.textSize, 150);
   assert.equal(app.settings.autoConnect, true);
   assert.deepEqual(app.quizCfg.cats, ['slang']);
   assert.equal(app.showEx, false);

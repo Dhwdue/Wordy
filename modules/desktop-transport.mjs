@@ -13,5 +13,8 @@ export function createDesktopTransport(native) {
     download(name, text) {
       return native.postMessage({ operation: 'export', name, text });
     },
+    setTextScale(scale) {
+      return native.postMessage({ operation: 'text-scale', scale });
+    },
   };
 }

@@ -1,4 +1,4 @@
-import { themeChoices } from './theme.mjs';
+import { themeChoices, textSizes } from './theme.mjs';
 import { CATS } from './notebook.mjs';
 import { reviewCount } from './study.mjs';
 import { prompts } from './prompts.mjs';
@@ -11,6 +11,7 @@ function portablePreferences(source, providers) {
     const s = source.settings, settings = { ...providers.portable(s), prompts: {} };
     if (themeChoices.accent.includes(s.accent)) settings.accent = s.accent;
     if (themeChoices.hl.includes(s.hl)) settings.hl = s.hl;
+    if (textSizes.includes(s.textSize)) settings.textSize = s.textSize;
     if (Number.isSafeInteger(s.reviewCount) && s.reviewCount > 0) settings.reviewCount = reviewCount(s.reviewCount);
     for (const name of Object.keys(prompts)) {
       if (typeof s.prompts?.[name] === 'string') settings.prompts[name] = s.prompts[name];

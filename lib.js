@@ -643,6 +643,7 @@ Does it sound natural in writing?
     accent: ["blue", "orange", "green", "purple", "teal"],
     hl: ["yellow", "orange", "green", "pink", "blue"]
   };
+  var textSizes = [90, 100, 115, 130, 150, 175, 200];
 
   // modules/portable-preferences.mjs
   function portablePreferences(source, providers2) {
@@ -652,6 +653,7 @@ Does it sound natural in writing?
       const s = source.settings, settings = { ...providers2.portable(s), prompts: {} };
       if (themeChoices.accent.includes(s.accent)) settings.accent = s.accent;
       if (themeChoices.hl.includes(s.hl)) settings.hl = s.hl;
+      if (textSizes.includes(s.textSize)) settings.textSize = s.textSize;
       if (Number.isSafeInteger(s.reviewCount) && s.reviewCount > 0) settings.reviewCount = reviewCount(s.reviewCount);
       for (const name of Object.keys(prompts)) {
         if (typeof s.prompts?.[name] === "string") settings.prompts[name] = s.prompts[name];

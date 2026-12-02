@@ -63,7 +63,7 @@ async function load() {
   const data = await notebookStore.load();
   notebook.entries = readNotebook(data);
   currentView = preferences.firstView(data);
-  settingsPanel.refreshTheme();
+  settingsPanel.refreshAppearance();
 }
 
 function save() {
@@ -153,7 +153,11 @@ const study = createStudyScreen({
 const settingsPanel = createSettingsPanel({
   main: $('#main'), settings: notebook.settings, persist: value => preferences.persist('settings', value), render,
   reviewChanged: () => ledger.invalidateReview(true),
+  applyTextScale: desktop
+    ? scale => { void desktop.setTextScale(scale); }
+    : scale => document.documentElement.style.setProperty('--text-scale', scale),
 });
+if (desktop) window.wordyAdjustTextSize = settingsPanel.adjustTextSize;
 function download(name, text, type) {
   if (desktop) return desktop.download(name, text);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); URL.revokeObjectURL(a.href);

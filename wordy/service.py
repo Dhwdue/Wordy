@@ -40,4 +40,7 @@ class WordyService:
         answer, status = self.codex.request(prompt, request.get('model'), probe=probe, sign_in=request.get('signIn') is True)
         if answer is None:
             return 503, json.dumps(status, ensure_ascii=False).encode(), None
-        return 200, json.dumps(status if probe else {'text': answer}, ensure_ascii=False).encode(), None
+        result = status if probe else {'text': answer}
+        if not probe and 'effectiveModel' in status:
+            result['effectiveModel'] = status['effectiveModel']
+        return 200, json.dumps(result, ensure_ascii=False).encode(), None

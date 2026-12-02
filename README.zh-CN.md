@@ -12,6 +12,8 @@
 
 从 [Releases](https://github.com/Dhwdue/Wordy/releases) 下载 **Wordy-macOS-arm64.dmg**。打开安装映像，把 **Wordy** 拖进“应用程序”，再从“应用程序”打开。如果下载的是 ZIP，解压后也可以把 Wordy 拖进“应用程序”。词条保存在这台 Mac 上。这个版本适用于搭载 Apple 芯片的 Mac。
 
+如果 macOS 提示无法验证 Wordy，先点“完成”。确认安装包来自本仓库并愿意信任它后，打开 **系统设置 → 隐私与安全性**，在“安全性”下为 Wordy 选择“仍要打开”。[Apple 的首次打开说明](https://support.apple.com/zh-cn/102445)
+
 想先试试看，点 **Use starter words**，从 *finicky*（挑剔的）和 *wiggle room*（回旋余地）开始。想自己记，选 **Start empty**。点 **Choose a backup** 可以导入以前的生词和学习记录。
 
 从浏览器版升级的话，先在旧版里点 **Settings → Backup JSON** 保存备份，再点 **Quit**。新版会打开现有的生词本。要带上之前的设置和自定义提示词，可以在新版里用 **Settings → Import backup** 导入刚才的备份。用过 API 密钥的话，需要在新版里重新输入。
@@ -26,7 +28,7 @@
 
 ## 想让 AI 帮个忙？
 
-选好生词本后，Wordy 会带你连接 AI。如果你有 ChatGPT 账号，选 **OpenAI → Codex sign-in**，然后点 **Connect**，Wordy 默认使用 6.1 Terra（中等推理强度）。也可以在设置中选择 Automatic，让 Codex 自动选择模型。看到 **Connected** 就可以打开生词本了。也可以使用 API 密钥或本地模型。[AI 连接指南](docs/ai-setup.zh-CN.md)
+选好生词本后，Wordy 会带你连接 AI。如果你有 ChatGPT 账号，选 **OpenAI → Codex sign-in**，然后点 **Connect**，Wordy 默认使用 6.1 Terra（中等推理强度）。如果 Codex 不支持这个模型，Wordy 会自动用 Automatic 重试。看到 **Connected** 就可以打开生词本了。也可以使用 API 密钥或本地模型。[AI 连接指南](docs/ai-setup.zh-CN.md)
 
 想改释义、例句或故事的写法，打开 **Settings → AI prompts**，编辑后点 **Save prompt**。
 

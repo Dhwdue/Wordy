@@ -5,7 +5,7 @@
 
 <h2>I have a ChatGPT account</h2>
 <ol>
-<li>Choose <strong>OpenAI → Codex sign-in</strong>. Wordy starts with <strong>6.1 Terra Med</strong> (medium reasoning). To let Codex choose the model, select <strong>Automatic</strong> in Settings. You don’t need an API key.</li>
+<li>Choose <strong>OpenAI → Codex sign-in</strong>. Wordy starts with <strong>6.1 Terra Med</strong> (medium reasoning). If Codex rejects that model, Wordy retries with <strong>Automatic</strong>. You don’t need an API key.</li>
 <li>Click <strong>Connect</strong>. Wordy looks for Codex on your Mac. If you already use a signed-in copy, it sends a short test request. Otherwise, finish signing in with ChatGPT in the browser window that opens, then return to Wordy.</li>
 <li>When you see <strong>Connected</strong>, click <strong>Open my notebook</strong> on the welcome screen. Try adding a phrase to get a suggested meaning and example.</li>
 </ol>

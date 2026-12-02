@@ -76,6 +76,19 @@ test('Codex uses separate ask and verification routes; sign-in is explicit', asy
   assert.equal(f.ai.status.ready, false); assert.equal(f.ai.status.error, 'model unavailable');
 });
 
+test('Codex reports Automatic fallback without changing the preferred model', async () => {
+  const f = fixture();
+  const connecting = f.ai.connect('ping');
+  f.reply({ ready: true, model: codex.defaultModel, effectiveModel: codex.automaticModel });
+  await connecting;
+  assert.equal(f.ai.status.effectiveModel, codex.automaticModel);
+  assert.equal(f.settings.bridgeModel, codex.defaultModel);
+  const refreshing = f.ai.refreshBridge();
+  f.reply({ bridge: true, ready: true, model: codex.defaultModel, effectiveModel: codex.automaticModel });
+  await refreshing;
+  assert.equal(f.ai.status.effectiveModel, codex.automaticModel);
+});
+
 test('OpenAI, Anthropic and custom providers keep their own wire contracts and keys', async () => {
   const f = fixture('openai');
   await assert.rejects(f.ai.ask('ping'), /OpenAI API key|API key/); assert.equal(f.calls.length, 0);

@@ -18,7 +18,7 @@ from wordy.assets import BrowserAssets
 def build_installer(app, target, work):
     from dmgbuild import build_dmg
 
-    width, height = 560, 320
+    width, height = 560, 350
     icon_y = 160
     artwork = work / 'installer.svg'
     background = work / 'installer.png'
@@ -29,6 +29,10 @@ def build_installer(app, target, work):
     font-family="Helvetica Neue, sans-serif" font-size="26" font-weight="600">Drag Wordy to Applications</text>
   <path transform="translate({width // 2} {icon_y})" d="M -25 0 H 25 M 11 -14 L 25 0 L 11 14"
     fill="none" stroke="#1e7a3c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="{width // 2}" y="263" text-anchor="middle" fill="#34463d"
+    font-family="Helvetica Neue, sans-serif" font-size="14">If macOS blocks Wordy, go to System Settings → Privacy &amp; Security.</text>
+  <text x="{width // 2}" y="285" text-anchor="middle" fill="#34463d"
+    font-family="Helvetica Neue, sans-serif" font-size="14">Choose Open Anyway for Wordy if you trust the download.</text>
 </svg>''', encoding='utf-8')
         subprocess.run(['sips', '-s', 'format', 'png', artwork, '--out', image], check=True, stdout=subprocess.DEVNULL)
     build_dmg(str(target), 'Wordy', settings={
@@ -98,7 +102,7 @@ def main():
         info = app / 'Contents/Info.plist'
         with info.open('rb') as f:
             metadata = plistlib.load(f)
-        metadata.update(CFBundleShortVersionString='0.2.2', CFBundleVersion='7', LSMinimumSystemVersion='11.0',
+        metadata.update(CFBundleShortVersionString='0.2.3', CFBundleVersion='8', LSMinimumSystemVersion='11.0',
                         CFBundleDisplayName='Wordy Preview' if preview else 'Wordy',
                         LSMultipleInstancesProhibited=True,
                         NSAppTransportSecurity={'NSAllowsArbitraryLoads': True})

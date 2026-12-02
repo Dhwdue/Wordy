@@ -40,7 +40,7 @@ async function exchange(config, settings, send, prompt, probe, signIn) {
   if (!(probe && provider === 'bridge') && (typeof text !== 'string' || !text.trim())) {
     throw new Error('The AI provider returned an empty answer.');
   }
-  return text;
+  return { text, effectiveModel: provider === 'bridge' ? data.effectiveModel : undefined };
 }
 
 // One connection per browser page. Each request captures the configuration that
@@ -62,9 +62,10 @@ export function createAIConnection(config, settings, { fetch: send, saveSettings
     onStatus();
 
     try {
-      const text = await exchange(config, settings, send, prompt, probe, signIn);
+      const { text, effectiveModel } = await exchange(config, settings, send, prompt, probe, signIn);
       if (current === run && run.revision === revision) {
         run.ready = true;
+        run.effectiveModel = effectiveModel;
         run.error = '';
         if (probe && provider === 'bridge') { settings.autoConnect = true; saveSettings(); }
       }
@@ -89,7 +90,7 @@ export function createAIConnection(config, settings, { fetch: send, saveSettings
         configured = !!(model && (settings.provider === 'custom' ? settings.base : key));
       }
       return { ready: current.ready, error: current.error, busy: current.pending > 0,
-        testing: current.testing, configured, codexAvailable };
+        testing: current.testing, configured, codexAvailable, effectiveModel: current.effectiveModel };
     },
 
     reset() {
@@ -137,6 +138,7 @@ export function createAIConnection(config, settings, { fetch: send, saveSettings
         if (startedIdle && current === run && run.revision === revision &&
             settings.provider === 'bridge' && status.model === settings.bridgeModel) {
           run.ready = status.ready;
+          run.effectiveModel = status.effectiveModel;
           run.error = status.error || '';
         }
         return status;

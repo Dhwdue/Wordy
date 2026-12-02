@@ -5,7 +5,7 @@
 
 <h2>我有 ChatGPT 账号</h2>
 <ol>
-<li>选 <strong>OpenAI → Codex sign-in</strong>。Wordy 默认使用 <strong>6.1 Terra Med</strong>（中等推理强度），无需填写 API 密钥。要让 Codex 自行选择模型，可以在设置中选 <strong>Automatic</strong>。</li>
+<li>选 <strong>OpenAI → Codex sign-in</strong>。Wordy 默认使用 <strong>6.1 Terra Med</strong>（中等推理强度），无需填写 API 密钥。如果 Codex 不支持这个模型，Wordy 会自动用 <strong>Automatic</strong> 重试。</li>
 <li>点 <strong>Connect</strong>。Wordy 会在 Mac 上查找 Codex。如果 Codex 已登录，Wordy 会发一条简短的测试请求。如果弹出登录页面，用 ChatGPT 账号登录，然后回到 Wordy。</li>
 <li>看到 <strong>Connected</strong> 就连好了。在首次设置页面，点 <strong>Open my notebook</strong>，输入一个短语，试试看它给出的释义和例句。</li>
 </ol>

@@ -92,6 +92,21 @@ class CodexTest(unittest.TestCase):
             self.assertEqual(cli.call_count, 1)
             self.assertEqual(cli.call_args.args[0][0], 'exec')
 
+    def test_unavailable_terra_uses_automatic_until_the_next_probe(self):
+        rejected = (1, '', "ERROR: The 'gpt-6.1-terra' model is not supported when using Codex.")
+        ok = (0, 'ok', '')
+        with patch.object(self.cli, '_run', side_effect=[rejected, ok, ok, ok]) as cli:
+            answer, status = self.cli.request('phrase', probe=True)
+            self.assertEqual(answer, 'ok')
+            self.assertEqual(status['model'], 'gpt-6.1-terra')
+            self.assertEqual(status['effectiveModel'], 'default')
+            self.assertEqual(self.cli.status()['effectiveModel'], 'default')
+            self.cli.request('another phrase')
+            _, recovered = self.cli.request('test again', probe=True)
+        self.assertEqual([('-m' in call.args[0]) for call in cli.call_args_list], [True, False, False, True])
+        self.assertNotIn('-c', cli.call_args_list[1].args[0])
+        self.assertNotIn('effectiveModel', recovered)
+
     def test_failed_sign_in_does_not_send_a_prompt(self):
         with patch.object(self.cli, '_run', side_effect=[(1, '', ''), (1, '', '')]) as cli:
             answer, status = self.cli.request('Reply OK', probe=True, sign_in=True)

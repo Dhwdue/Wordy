@@ -2,6 +2,7 @@
 from contextlib import suppress
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -28,6 +29,7 @@ class Codex:
                                              '/usr/local/bin', self._env.get('PATH', '')])
         self._lock = threading.Lock()
         self._latest_request = None
+        self._terra_unavailable = False
         self._sessions = set()
         self._stopping = False
 
@@ -70,7 +72,9 @@ class Codex:
         ticket = object()
         with self._lock:
             self._latest_request = ticket
+            terra_unavailable = self._terra_unavailable
         model = self._automatic if model == self._automatic else self._default
+        effective = self._automatic if model == self._default and terra_unavailable and not probe else model
         try:
             if probe and sign_in:
                 code, _, _ = self._run(['login', 'status'], timeout=10)
@@ -80,9 +84,16 @@ class Codex:
                         raise RuntimeError('Sign-in did not finish. Click Connect and complete the sign-in in your browser.')
             args = ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules',
                     '-s', 'read-only', '-C', self._work]
-            if model != self._automatic:
-                args.extend(['-m', model, '-c', f'model_reasoning_effort="{self._effort}"'])
-            code, stdout, stderr = self._run([*args, '-'], prompt, timeout=90 if probe else 300)
+            model_args = [] if effective == self._automatic else ['-m', effective, '-c', f'model_reasoning_effort="{self._effort}"']
+            timeout = 90 if probe else 300
+            code, stdout, stderr = self._run([*args, *model_args, '-'], prompt, timeout=timeout)
+            if code and effective == self._default:
+                for line in stderr.lower().splitlines():
+                    if re.search(r'model_not_found|\b(unknown|unsupported|unrecognized) model\b|\bmodel (is )?not found\b', line) or (
+                            self._default.lower() in line and re.search(r'not supported|not available|does not exist|not found|not have access', line)):
+                        effective = self._automatic
+                        code, stdout, stderr = self._run([*args, '-'], prompt, timeout=timeout)
+                        break
             if code:
                 error = next((line for line in reversed(stderr.splitlines()) if line.startswith('ERROR:')), '')
                 raise RuntimeError(error or 'Codex could not answer. Check your CLI login and model in Settings.')
@@ -95,7 +106,11 @@ class Codex:
             answer = None
             status = {'ready': False, 'model': model, 'error': message[:300]}
         with self._lock:
+            if effective != model:
+                status['effectiveModel'] = effective
             if self._latest_request is ticket:
+                if model == self._default and (status['ready'] or effective != model):
+                    self._terra_unavailable = effective != model
                 self._status = status.copy()
         return answer, status
 

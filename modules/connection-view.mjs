@@ -4,7 +4,7 @@ function feedback(settings, config, status) {
   const { ready, error, testing, busy, configured, codexAvailable } = status;
   const codex = settings.provider === 'bridge';
   const modelLabel = codex
-    ? config.codexModels.find(([id]) => id === settings.bridgeModel)?.[1] || ''
+    ? config.codexModels.find(([id]) => id === (status.effectiveModel || settings.bridgeModel))?.[1] || ''
     : config.vendors.find(([id]) => id === settings.provider)?.[1] || '';
   let indicator;
   if (busy) indicator = '<span class="dot busy"></span>Working…';
@@ -16,6 +16,7 @@ function feedback(settings, config, status) {
   else if (codexAvailable) hint = 'Wordy found Codex on this Mac. Connect uses your existing sign-in or opens a sign-in page.';
   if (ready || testing) hint = '';
   let message = error || (ready ? (codex ? 'Connected using your Codex account on this Mac.' : 'Connected') : '');
+  if (ready && status.effectiveModel) message = 'Connected with Automatic because 6.1 Terra is unavailable.';
   if (testing) message = codex ? 'Finish sign-in in your browser if prompted.' : 'Sending a test request…';
   return { indicator, hint, message, button: testing ? 'Connecting…' : ready ? 'Test again' : 'Connect',
     finish: ready ? 'Open my notebook' : 'Set up later' };
@@ -49,7 +50,7 @@ export function connectionHTML(settings, config, status, onboarding = false) {
     <span>AI provider</span>${segHTML('vendor', config.vendors, openai ? 'openai' : settings.provider)}
     ${openai ? `<span>Connect using</span>${segHTML('method', config.methods, settings.provider)}` : ''}
     ${codex ? `${onboarding && !status.error && settings.bridgeModel === config.codex.defaultModel ? '' : `<span>Model</span><div>${segHTML('bmodel', config.codexModels, settings.bridgeModel)}
-      <p class="hint">${esc(config.codex.defaultLabel)} uses ${esc(config.codex.reasoningEffort)} reasoning. Automatic lets Codex choose the model.</p></div>`}` : `
+      <p class="hint">Wordy starts with ${esc(config.codex.defaultLabel)} and uses Automatic if it’s unavailable.</p></div>`}` : `
     ${settings.provider === 'custom' ? `<label for="s-base">Base URL</label><input class="field" id="s-base" value="${esc(settings.base)}" placeholder="http://localhost:11434/v1">` : ''}
     <label for="s-key">API key</label><div><input class="field" id="s-key" type="password" autocomplete="off" value="${esc(config.profile(settings).key)}" placeholder="${settings.provider === 'custom' ? 'Optional' : 'Paste your API key'}">
     ${settings.provider !== 'custom' ? `<p class="hint"><a href="${openai ? 'https://platform.openai.com/api-keys' : 'https://platform.claude.com/settings/keys'}" target="_blank" rel="noreferrer">Get a key from ${openai ? 'OpenAI' : 'Anthropic'}</a>. API usage is billed to that account.</p>` : ''}</div>

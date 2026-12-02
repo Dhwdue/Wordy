@@ -60,7 +60,7 @@ typedef void (^Reply)(id, NSString *);
 
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"wordy"];
-    NSString *directory = environment[@"WORDY_DATA_DIR"];
+    NSString *directory = environment[@"WORDY_DATA_DIR"] ?: [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Wordy"];
     if (directory) {
         NSData *migration = [NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"browser-preferences.json"]];
         id preferences = migration ? [NSJSONSerialization JSONObjectWithData:migration options:0 error:nil] : nil;

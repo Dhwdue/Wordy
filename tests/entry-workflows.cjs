@@ -13,6 +13,11 @@ module.exports = async function checkEntryWorkflows(page, file) {
   } }));
   await page.locator('#reconnect').click();
   await page.getByRole('button', { name: 'Test again' }).waitFor();
+  const status = page.locator('#ai-connection-status');
+  assert.equal(await status.textContent(), 'Connected using your Codex account on this Mac.');
+  assert.equal(await page.locator('#codex-hint').isVisible(), false);
+  const gap = await status.evaluate(el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom);
+  assert(gap >= 0 && gap <= 6, 'Connection status should sit directly below the controls');
   const editor = page.locator('.prompt-editor');
   if (!await editor.evaluate(e => e.open)) await editor.locator('summary').click();
   await page.locator('#prompt-kind').selectOption('entry');

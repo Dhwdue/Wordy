@@ -13,9 +13,9 @@ function feedback(settings, config, status) {
 
   let hint = 'Wordy uses the Codex sign-in on your Mac.';
   if (codexAvailable === false) hint = 'Install Codex on this Mac, then click Connect. The setup guide shows how.';
-  else if (ready) hint = 'Wordy is using the account signed in to Codex on this Mac.';
   else if (codexAvailable) hint = 'Wordy found Codex on this Mac. Connect uses your existing sign-in or opens a sign-in page.';
-  let message = error || (ready ? 'Connected' : '');
+  if (ready || testing) hint = '';
+  let message = error || (ready ? (codex ? 'Connected using your Codex account on this Mac.' : 'Connected') : '');
   if (testing) message = codex ? 'Finish sign-in in your browser if prompted.' : 'Sending a test request…';
   return { indicator, hint, message, button: testing ? 'Connecting…' : ready ? 'Test again' : 'Connect',
     finish: ready ? 'Open my notebook' : 'Set up later' };
@@ -29,6 +29,7 @@ export function paintConnection(settings, config, status) {
   const codexHint = document.querySelector('#codex-hint');
   if (codexHint) {
     codexHint.textContent = hint;
+    codexHint.parentElement.hidden = !hint;
     document.querySelector('#codex-install').hidden = status.codexAvailable !== false;
   }
   const detail = document.querySelector('#ai-connection-status');
@@ -48,15 +49,17 @@ export function connectionHTML(settings, config, status, onboarding = false) {
     <span>AI provider</span>${segHTML('vendor', config.vendors, openai ? 'openai' : settings.provider)}
     ${openai ? `<span>Connect using</span>${segHTML('method', config.methods, settings.provider)}` : ''}
     ${codex ? `${onboarding && !status.error && settings.bridgeModel === config.codex.defaultModel ? '' : `<span>Model</span><div>${segHTML('bmodel', config.codexModels, settings.bridgeModel)}
-      <p class="hint">${esc(config.codex.defaultLabel)} uses ${esc(config.codex.reasoningEffort)} reasoning. Choose Automatic to let Codex pick.</p></div>`}
-      <p class="connection-note"><span id="codex-hint">${esc(hint)}</span> <a id="codex-install" href="https://developers.openai.com/codex/cli/" target="_blank" rel="noreferrer" ${status.codexAvailable === false ? '' : 'hidden'}>Install Codex</a></p>` : `
+      <p class="hint">${esc(config.codex.defaultLabel)} uses ${esc(config.codex.reasoningEffort)} reasoning. Automatic lets Codex choose the model.</p></div>`}` : `
     ${settings.provider === 'custom' ? `<label for="s-base">Base URL</label><input class="field" id="s-base" value="${esc(settings.base)}" placeholder="http://localhost:11434/v1">` : ''}
     <label for="s-key">API key</label><div><input class="field" id="s-key" type="password" autocomplete="off" value="${esc(config.profile(settings).key)}" placeholder="${settings.provider === 'custom' ? 'Optional' : 'Paste your API key'}">
     ${settings.provider !== 'custom' ? `<p class="hint"><a href="${openai ? 'https://platform.openai.com/api-keys' : 'https://platform.claude.com/settings/keys'}" target="_blank" rel="noreferrer">Get a key from ${openai ? 'OpenAI' : 'Anthropic'}</a>. API usage is billed to that account.</p>` : ''}</div>
     <label for="s-model">Model</label><input class="field" id="s-model" value="${esc(config.profile(settings).model)}" placeholder="Your installed model name">`}
-    <span class="connection-label">Connection</span><div class="connection-actions"><button class="btn" id="reconnect">${button}</button>
-    <a href="docs/ai-setup.${location.protocol === 'file:' ? 'html' : 'md'}" target="_blank" rel="noopener">Setup guide</a></div>
-    <p id="ai-connection-status" role="status" class="${status.error ? 'err' : 'muted'}">${esc(message)}</p>
+    <span>Connection</span><div class="connection-detail">
+      <div class="connection-actions"><button class="btn" id="reconnect">${button}</button>
+      <a href="docs/ai-setup.${location.protocol === 'file:' ? 'html' : 'md'}" target="_blank" rel="noopener">Setup guide</a></div>
+      <p id="ai-connection-status" role="status" class="${status.error ? 'err' : 'muted'}">${esc(message)}</p>
+      ${codex ? `<p class="connection-note" ${hint ? '' : 'hidden'}><span id="codex-hint">${esc(hint)}</span> <a id="codex-install" href="https://developers.openai.com/codex/cli/" target="_blank" rel="noreferrer" ${status.codexAvailable === false ? '' : 'hidden'}>Install Codex</a></p>` : ''}
+    </div>
   </fieldset>`;
   if (!onboarding) return form;
   return `<section class="first-connection"><h1>Connect AI to Wordy</h1>

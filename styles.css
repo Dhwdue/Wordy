@@ -272,9 +272,8 @@ td.editing-cell{padding:8px 0}
 .connection-fields{border:0;margin-inline:0;min-width:0}
 .connection-fields .hint,#ai-connection-status,.connection-note{font-size:13px;color:var(--ink2)}
 .connection-fields .hint{margin-top:5px}
-.connection-note{grid-column:2}
+.connection-detail{display:grid;gap:5px}
 .connection-actions{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
-#ai-connection-status{grid-column:2;margin-top:-6px}
 #ai-connection-status:empty{display:none}
 .connection-actions>a{align-content:center;min-height:32px}
 @media(min-width:741px){.connection-fields>span,.connection-fields>label{align-self:start;min-height:32px;align-content:center}}
@@ -288,7 +287,6 @@ td.editing-cell{padding:8px 0}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:25;padding:9px 17px;border-radius:9px;background:var(--ink);color:var(--bg);font-size:14px;box-shadow:0 2px 12px var(--hair)}
 .setup-guide{padding:0 20px 40px;font-size:16px;line-height:1.6}.setup-guide h2{margin-top:1.5em}
 .setup-guide code{overflow-wrap:anywhere}.setup-guide li+li{margin-top:6px}
-@media(max-width:740px){.connection-note,#ai-connection-status{grid-column:1}}
 .prompt-editor{margin-top:12px;padding:14px 20px}
 .prompt-editor summary{cursor:pointer;font-weight:600}
 #prompt-kind{max-width:100%}

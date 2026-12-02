@@ -2,7 +2,7 @@
 
 Run `python3 bridge.py` with Python 3.9 or newer to open a local development copy. Add `--no-open` to run it without opening a tab. The source app uses the Python standard library and browser-native modules.
 
-The Mac app opens a native window and reads its interface from the bundle. It talks to its bundled Python worker over private pipes. To build it on macOS, install the Xcode command-line tools, run `npm ci`, and install `scripts/requirements-build.txt` in a Python virtual environment. Then run `python scripts/package.py`. Use `--preview` for a separate app and notebook under `~/Library/Application Support/Wordy Preview`.
+The Mac app opens a native window and reads its interface from the bundle. It talks to its bundled Python worker over private pipes. To build it on macOS, install the Xcode command-line tools, run `npm ci`, and install `scripts/requirements-build.txt` in a Python virtual environment. Run `python scripts/package.py` to create the DMG installer and ZIP in `dist/`. Use `--preview` for a separate app ZIP and notebook under `~/Library/Application Support/Wordy Preview`.
 
 ## Existing notebooks
 
@@ -20,4 +20,4 @@ Start with the [ownership map](architecture/map.md) to find the feature or polic
 
 Use Node 22 for development. Run `npm ci`, `npm run check` and `python3 -m unittest`. The original `node test.cjs` command still checks the shipped standalone library. If you change its domain sources or the shared catalogue, run `npm run build:lib`. Refresh the dependency map with `npm run architecture:map` when imports change. Both generated outputs are checked in and verified by CI.
 
-Run `npx playwright install chromium` followed by `npm run test:browser` to exercise the shared UI using disposable data and simulated AI responses. Set `WORDY_CHROME` to use an existing Chromium executable. For the Mac build, `python scripts/check_package.py dist/Wordy-macOS-arm64.zip` checks the signature and local assets and exercises the extracted worker over its private pipes.
+Run `npx playwright install chromium` followed by `npm run test:browser` to exercise the shared UI using disposable data and simulated AI responses. Set `WORDY_CHROME` to use an existing Chromium executable. Run `python scripts/check_package.py dist/Wordy-macOS-*.dmg dist/Wordy-macOS-*.zip` to verify both packages and exercise their workers over private pipes.

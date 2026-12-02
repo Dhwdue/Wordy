@@ -35,4 +35,4 @@ jobs:
       - run: npm ci
       - run: python -m pip install -r scripts/requirements-build.txt
       - run: python scripts/package.py
-      - run: python scripts/check_package.py dist/Wordy-macOS-*.zip
+      - run: python scripts/check_package.py dist/Wordy-macOS-*.dmg dist/Wordy-macOS-*.zip

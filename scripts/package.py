@@ -1,4 +1,4 @@
-"""Build the self-contained Wordy Mac app and its release ZIP."""
+"""Build Wordy’s Mac app, drag-to-install disk image, and ZIP."""
 import argparse
 from pathlib import Path
 import platform
@@ -13,6 +13,34 @@ DIST = ROOT / 'dist'
 # This script is also run directly, with scripts/ as Python's import root.
 sys.path.insert(0, str(ROOT))
 from wordy.assets import BrowserAssets
+
+
+def build_installer(app, target, work):
+    from dmgbuild import build_dmg
+
+    width, height = 560, 320
+    icon_y = 160
+    artwork = work / 'installer.svg'
+    background = work / 'installer.png'
+    for scale, image in ((1, background), (2, work / 'installer@2x.png')):
+        artwork.write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width * scale}" height="{height * scale}" viewBox="0 0 {width} {height}">
+  <rect width="{width}" height="{height}" fill="#f1f4ef"/>
+  <text x="{width // 2}" y="72" text-anchor="middle" fill="#1b3328"
+    font-family="Helvetica Neue, sans-serif" font-size="26" font-weight="600">Drag Wordy to Applications</text>
+  <path transform="translate({width // 2} {icon_y})" d="M -25 0 H 25 M 11 -14 L 25 0 L 11 14"
+    fill="none" stroke="#1e7a3c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>''', encoding='utf-8')
+        subprocess.run(['sips', '-s', 'format', 'png', artwork, '--out', image], check=True, stdout=subprocess.DEVNULL)
+    build_dmg(str(target), 'Wordy', settings={
+        'format': 'UDZO',
+        'files': [str(app)],
+        'symlinks': {'Applications': '/Applications'},
+        'icon_locations': {app.name: (150, icon_y), 'Applications': (width - 150, icon_y)},
+        'background': str(background),
+        'window_rect': ((140, 140), (width, height)),
+        'icon_size': 92,
+        'text_size': 13,
+    })
 
 
 def main():
@@ -81,9 +109,14 @@ def main():
         subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
         if preview:
             app = app.rename(app.with_name('Wordy Preview.app'))
-        target = DIST / (('Wordy-Preview' if preview else 'Wordy') + '-macOS-' + platform.machine() + '.zip')
-        subprocess.run(['ditto', '-c', '-k', '--norsrc', '--keepParent', str(app), str(target)], check=True)
-        print(target)
+        target = DIST / (('Wordy-Preview' if preview else 'Wordy') + '-macOS-' + platform.machine())
+        archive = target.with_suffix('.zip')
+        subprocess.run(['ditto', '-c', '-k', '--norsrc', '--keepParent', str(app), str(archive)], check=True)
+        print(archive)
+        if not preview:
+            installer = target.with_suffix('.dmg')
+            build_installer(app, installer, tmp)
+            print(installer)
 
 
 if __name__ == '__main__':

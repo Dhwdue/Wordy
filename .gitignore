@@ -15,5 +15,6 @@ vocab_list.md
 *.app/
 /Wordy.html
 /Wordy-*.zip
+/Wordy-*.dmg
 
 node_modules/

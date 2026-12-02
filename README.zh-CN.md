@@ -10,7 +10,7 @@
 
 ## 第一次打开
 
-从 [Releases](https://github.com/Dhwdue/Wordy/releases) 下载 **Wordy-macOS-arm64.zip**。解压后，把 **Wordy** 拖进“应用程序”，然后双击打开。Wordy 会在自己的窗口里打开，词条保存在这台 Mac 上。这个版本适用于搭载 Apple 芯片的 Mac。
+从 [Releases](https://github.com/Dhwdue/Wordy/releases) 下载 **Wordy-macOS-arm64.dmg**。打开安装映像，把 **Wordy** 拖进“应用程序”，再从“应用程序”打开。如果下载的是 ZIP，解压后也可以把 Wordy 拖进“应用程序”。词条保存在这台 Mac 上。这个版本适用于搭载 Apple 芯片的 Mac。
 
 想先试试看，点 **Use starter words**，从 *finicky*（挑剔的）和 *wiggle room*（回旋余地）开始。想自己记，选 **Start empty**。点 **Choose a backup** 可以导入以前的生词和学习记录。
 

@@ -8,7 +8,7 @@ Ever look up a word, then look it up again a week later? Wordy keeps the word, i
 
 ## Open Wordy
 
-Download **Wordy-macOS-arm64.zip** from [Releases](https://github.com/Dhwdue/Wordy/releases). Unzip it, drag **Wordy** into **Applications**, and double-click it. Wordy opens in its own window and saves your words on your Mac. The download is for Macs with Apple silicon.
+Download **Wordy-macOS-arm64.dmg** from [Releases](https://github.com/Dhwdue/Wordy/releases). Open it, drag **Wordy** onto **Applications**, then open Wordy from Applications. If your release offers a ZIP, unzip it and move Wordy to Applications. Wordy saves your words on your Mac. The download is for Macs with Apple silicon.
 
 Click **Use starter words** to try *finicky* and *wiggle room*, or **Start empty** to add your own. **Choose a backup** brings over your words and study history.
 

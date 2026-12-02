@@ -1,26 +1,31 @@
 # Wordy architecture and ownership
 
-The implementation is a local Python HTTP server, a browser application with native modules, and a small Finder launcher. See the [generated direct import graph](dependencies.md), [decisions](decisions.md) and [migration record](progress.md).
+The Mac app uses AppKit and WebKit for its window. The bundled Python worker owns notebook files and Codex jobs. A separate HTTP adapter runs the same interface for browser development. See the [generated direct import graph](dependencies.md), [decisions](decisions.md) and [migration record](progress.md).
 
 ## Current runtime
 
 ```mermaid
 flowchart LR
-  launcher[Finder launcher] --> http[bridge.py]
-  http --> cfg[LaunchConfig]
-  http --> file[NotebookFile]
-  http --> jobs[Codex worker groups]
+  launcher[AppKit window] --> webkit[Bundled WebKit page]
+  webkit --> shell[app.js]
+  launcher -->|Pipes| worker[desktop.py]
+  http[Browser development adapter] --> service[WordyService]
+  worker --> service
+  service --> file[NotebookFile]
+  service --> jobs[Codex worker groups]
   http --> assets[BrowserAssets]
   build[Mac builder] --> assets
-  assets --> shell[app.js]
+  build --> webkit
   shell --> ledger[Ledger and entry editor]
   shell --> study[Study screens and sessions]
   shell --> settings[Settings and chat]
   shell --> prefs[Browser preferences]
   shell --> journal[Notebook write journal]
-  journal --> http
+  journal --> adapter[Selected transport]
   shell --> connection[AI connection]
-  connection --> http
+  connection --> adapter
+  adapter --> http
+  adapter --> launcher
   connection --> provider[Selected hosted or local endpoint]
 ```
 

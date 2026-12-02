@@ -16,7 +16,11 @@ import { createNotebookStore } from './modules/notebook-store.mjs';
 import { createProviderConfig } from './modules/provider-config.mjs';
 import { createAIConnection } from './modules/ai-connection.mjs';
 import { connectionHTML, paintConnection } from './modules/connection-view.mjs';
+import { createDesktopTransport } from './modules/desktop-transport.mjs';
 
+const native = window.webkit?.messageHandlers?.wordy;
+const desktop = native ? createDesktopTransport(native) : null;
+const request = desktop?.request ?? window.fetch.bind(window);
 const providerConfig = createProviderConfig(codex);
 const notebookPreferences = source => portablePreferences(source, providerConfig);
 const preferences = createBrowserPreferences(localStorage, {
@@ -26,10 +30,14 @@ const notebook = {
   ...preferences.read({ wide: innerWidth > 700, legacyPort: location.port === '8766' }),
   entries: [],
 };
+if (desktop && window.wordyMigration) {
+  try { preferences.migrateOnce(notebook, window.wordyMigration); }
+  catch { /* Settings can still be loaded from a backup. */ }
+}
 let currentView = 'ledger', bridgeOnline = false, notebookPath;
 const saveSettings = () => preferences.persist('settings', notebook.settings);
 const ai = createAIConnection(providerConfig, notebook.settings, {
-  fetch, saveSettings,
+  fetch: request, saveSettings,
   onStatus: () => paintConnection(notebook.settings, providerConfig, ai.status),
 });
 // ---------- segmented control ----------
@@ -49,7 +57,7 @@ bindSegments((kind, v) => {
 });
 
 // ---------- storage ----------
-const notebookStore = createNotebookStore({ request: window.fetch.bind(window), session: sessionStorage, changed: renderSaveStatus });
+const notebookStore = createNotebookStore({ request, session: sessionStorage, changed: renderSaveStatus });
 
 async function load() {
   const data = await notebookStore.load();
@@ -147,7 +155,9 @@ const settingsPanel = createSettingsPanel({
   reviewChanged: () => ledger.invalidateReview(true),
 });
 function download(name, text, type) {
+  if (desktop) return desktop.download(name, text);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); URL.revokeObjectURL(a.href);
+  return true;
 }
 
 // ---------- render + events ----------
@@ -184,18 +194,29 @@ function render() {
   if (currentView === 'quiz' && study.finishedQuiz) $('#qdone')?.focus();
   placeThumbs(); updateChatTarget();
 }
-$('#resolve-save').addEventListener('click', () => {
-  download('wordy-unsaved.json', notebookStore.pendingBackup, 'application/json');
+$('#resolve-save').addEventListener('click', async () => {
+  if (!await download('wordy-unsaved.json', notebookStore.pendingBackup, 'application/json')) return;
   if (!confirm('Keep the downloaded copy of your edits. Reload the last saved notebook?')) return;
   notebookStore.discardPending(); location.reload();
 });
 
+if (desktop) window.wordyCanQuit = async () => {
+  if ((entryEditor.hasDraft || settingsPanel.hasDraft) && !confirm('Close Wordy and discard the unfinished edit?')) return false;
+  if (currentView === 'quiz' && notebookStore.status === 'saved') await save();
+  await notebookStore.flush();
+  if (notebookStore.status !== 'saved') {
+    alert('Wait for your vocabulary changes to finish saving before quitting.');
+    return false;
+  }
+  return true;
+};
 
 $('#side').addEventListener('click', async ev => {
   if (ev.target.closest('#conn')) return navigate('settings');
   const b = ev.target.closest('button'); if (!b) return;
   if (b.id === 'quit') {
     if (notebookStore.status !== 'saved') { alert('Wait for your vocabulary changes to finish saving before quitting.'); return; }
+    if (desktop) { await native.postMessage({ operation: 'quit' }); return; }
     if (!confirm('Quit Wordy and stop its background sessions? Unsaved changes will be lost.')) return;
     b.disabled = true;
     const response = await fetch('/quit', { method: 'POST' }).catch(() => null);
@@ -293,5 +314,5 @@ load().then(() => {
   setInterval(() => { if (!document.hidden || notebookStore.pendingBackup) void checkBridge(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkBridge(); });
 }, () => {
-  $('#main').innerHTML = '<p class="err" role="alert">Open Wordy from Applications to load your notebook.</p>';
+  $('#main').innerHTML = '<p class="err" role="alert">Wordy couldn’t open your notebook. Quit and reopen Wordy to try again.</p>';
 });

@@ -1,20 +1,13 @@
-"""Smoke-test a built Mac ZIP using its real launcher and a temporary notebook."""
+"""Check a Mac ZIP and exercise its actual notebook worker over private pipes."""
 import argparse
-from contextlib import suppress
-import http.client
 import json
 import os
 from pathlib import Path
-import signal
-import socket
+import plistlib
 import subprocess
-import sys
 import tempfile
-import time
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from wordy.assets import BrowserAssets
 
 
 def main():
@@ -23,79 +16,53 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='wordy-package-test-') as work:
         tmp = Path(work)
-        subprocess.run(['ditto', '-x', '-k', str(args.archive), str(tmp)], check=True)
-        app = tmp / 'Wordy.app'
+        subprocess.run(['ditto', '-x', '-k', str(args.archive), work], check=True)
+        app, = tmp.glob('*.app')
         subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
-        resources = app / 'Contents/Resources'
-        assets = BrowserAssets(ROOT)
-        for name in assets:
-            assert (resources / name).read_bytes() == (ROOT / name).read_bytes(), name
-        assert (resources / 'licenses/wordy/LICENSE').read_bytes() == (ROOT / 'LICENSE').read_bytes()
-        assert not any(p.name in {'vocab.json', 'launch.json', '.env', '.DS_Store'} for p in app.rglob('*'))
+        contents = app / 'Contents'
+        interface = contents / 'Resources/interface'
+        info = plistlib.loads((contents / 'Info.plist').read_bytes())
+        assert info['CFBundleExecutable'] == 'Wordy' and not info.get('LSUIElement')
+        assert 'WebKit.framework' in subprocess.check_output(['otool', '-L', contents / 'MacOS/Wordy'], text=True)
+        assert (interface / 'styles.css').read_bytes() == (ROOT / 'styles.css').read_bytes()
+        assert b'src="desktop.js"' in (interface / 'index.html').read_bytes()
+        assert (interface / 'desktop.js').stat().st_size > 0
+        assert (contents / 'Resources/licenses/wordy/LICENSE').read_bytes() == (ROOT / 'LICENSE').read_bytes()
+        assert not any(p.name in {'vocab.json', 'browser-preferences.json', 'launch.json', '.env'} for p in app.rglob('*'))
 
-        with socket.socket() as reservation:
-            reservation.bind(('127.0.0.1', 0))
-            port = reservation.getsockname()[1]
-        notebook = tmp / 'library/vocab.json'
-        # The child gets a temporary home so it cannot read a real Finder launch configuration.
-        env = dict(os.environ, HOME=work, WORDY_DATA_DIR=str(notebook.parent), WORDY_PORT=str(port))
-        launcher = subprocess.Popen([str(app / 'Contents/MacOS/Wordy'), '--no-open'], env=env,
-                                    start_new_session=True, stdout=subprocess.DEVNULL)
-        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
-        try:
-            assert launcher.wait(timeout=10) == 0
-            deadline = time.monotonic() + 10
-            while True:
-                try:
-                    conn.request('GET', '/status')
-                    status = json.load(conn.getresponse())
-                    break
-                except (ConnectionRefusedError, http.client.RemoteDisconnected):
-                    if time.monotonic() >= deadline:
-                        raise
-                    conn.close()
-                    time.sleep(.05)
-            assert status['bridge'] and Path(status['dataFile']) == notebook
-            # A second launch must find the running notebook even in the frozen runtime.
-            stub_bin = tmp / 'bin'
-            stub_bin.mkdir()
-            (stub_bin / 'osascript').symlink_to('/usr/bin/true')
-            reopen = subprocess.run([str(app / 'Contents/MacOS/wordy-server'), '--no-open'],
-                                    env=dict(env, PATH=str(stub_bin) + os.pathsep + env['PATH']),
-                                    capture_output=True, text=True, timeout=10)
-            assert reopen.returncode == 0, reopen.stderr
-            for url in ['/', *('/' + name for name in assets)]:
-                conn.request('GET', url)
-                response = conn.getresponse()
-                data, mime = assets.read(url)
-                assert response.status == 200 and response.read() == data, url
-                assert response.headers.get_content_type() == mime, url
-            conn.request('GET', '/vocab.json')
-            response = conn.getresponse()
-            original = response.getheader('ETag')
-            assert original and json.load(response)['newNotebook'] is True
-            value = {'version': 1, 'entries': [{'id': 1, 'phrase': 'test'}]}
-            conn.request('POST', '/save', json.dumps(value), {'If-Match': original})
-            response = conn.getresponse()
-            assert response.status == 200 and response.getheader('ETag') != original
-            assert json.load(response)['ok'] and json.loads(notebook.read_bytes()) == value
-            conn.request('POST', '/quit')
-            assert json.load(conn.getresponse())['ok']
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline:
-                try:
-                    os.killpg(launcher.pid, 0)
-                except ProcessLookupError:
-                    break
-                time.sleep(.05)
-            else:
-                raise AssertionError('Packaged server did not quit')
-        finally:
-            conn.close()
-            with suppress(ProcessLookupError):
-                os.killpg(launcher.pid, signal.SIGKILL)
-            launcher.wait()
-    print('Mac package verified: signature, runtime assets, launcher, notebook, quit')
+        notebook = tmp / 'notebook/vocab.json'
+        env = dict(os.environ, HOME=work, WORDY_DATA_DIR=str(notebook.parent))
+        with subprocess.Popen([contents / 'MacOS/wordy-worker'], env=env,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
+            def request(method, path, body=None, revision=None):
+                fields = {'id': 1, 'method': method, 'path': path, 'revision': revision}
+                if body is not None:
+                    fields['body'] = json.dumps(body)
+                worker.stdin.write(json.dumps(fields) + '\n')
+                worker.stdin.flush()
+                reply = json.loads(worker.stdout.readline())
+                assert reply['id'] == 1
+                return reply, json.loads(reply['body'])
+
+            try:
+                status, result = request('GET', '/status')
+                assert status['status'] == 200 and result['bridge'] and Path(result['dataFile']) == notebook
+                assert subprocess.run(['lsof', '-anP', '-p', str(worker.pid), '-iTCP', '-sTCP:LISTEN'],
+                                      stdout=subprocess.DEVNULL).returncode == 1
+                created, result = request('GET', '/vocab.json')
+                assert result['newNotebook'] and created['etag']
+                value = {'version': 1, 'entries': [{'id': 1, 'phrase': 'test word', 'meaning': '测试'}]}
+                saved, result = request('POST', '/save', value, created['etag'])
+                assert saved['status'] == 200 and result['ok'] and saved['etag'] != created['etag']
+                stale, _ = request('POST', '/save', {'version': 1, 'entries': []}, created['etag'])
+                assert stale['status'] == 412
+                assert json.loads(notebook.read_bytes()) == value
+                invalid, _ = request('POST', '/ask', {'prompt': ''})
+                assert invalid['status'] == 400
+            finally:
+                worker.stdin.close()
+                assert worker.wait(timeout=10) == 0
+    print('Mac package verified: native window, files, pipe requests, notebook, clean exit, no listening port')
 
 
 if __name__ == '__main__':

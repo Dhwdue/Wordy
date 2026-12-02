@@ -59,6 +59,15 @@ export function createBrowserPreferences(storage, { providers, reviewCount, port
     },
     markStarted,
     finishSetup() { storage.removeItem('vocab.aiSetupPending'); },
+    migrateOnce(state, source) {
+      const marker = 'wordy.browserMigration';
+      if (storage.getItem(marker)) return;
+      const imported = portablePreferences(source);
+      if (imported.settings?.provider === 'bridge' && source.settings.autoConnect === true) {
+        state.settings.autoConnect = true;
+      }
+      if (this.restore(state, imported)) storage.setItem(marker, '1');
+    },
     restore(state, imported = {}, setupAI = false) {
       // The file has already been acknowledged. Keep every recovered preference usable in this
       // tab and attempt the remaining keys even if the browser cannot persist one of them.

@@ -5,7 +5,7 @@ import { files, parsed, dependencies } from '../scripts/architecture.mjs';
 
 const domain = new Set(['notebook', 'exchange', 'phrases', 'study', 'study-session', 'prompts',
   'portable-preferences', 'theme', 'provider-config', 'runtime-defaults']);
-const adapters = new Set(['notebook-store', 'browser-preferences', 'ai-connection']);
+const adapters = new Set(['notebook-store', 'browser-preferences', 'ai-connection', 'desktop-transport']);
 const features = new Set(['entry-editor', 'ledger', 'expression-chat', 'settings-panel', 'study-screen']);
 const views = new Set(['connection-view', 'study-view']);
 const sharedUI = new Set(['ui', 'speech']);

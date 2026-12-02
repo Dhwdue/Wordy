@@ -16,6 +16,7 @@ from wordy.assets import BrowserAssets
 from wordy.codex import Codex
 from wordy.launch import LaunchConfig
 from wordy.notebook import NotebookFile
+from wordy.service import WordyService
 
 
 class WordyServer(ThreadingHTTPServer):
@@ -24,14 +25,13 @@ class WordyServer(ThreadingHTTPServer):
     daemon_threads = False
 
     def __init__(self, address, notebook, assets, codex):
-        self.notebook = notebook
+        self.service = WordyService(notebook, codex)
         self.assets = assets
-        self.codex = codex
         super().__init__(address, Handler)
 
     def server_close(self):
         # Interrupt workers before ThreadingHTTPServer joins their request threads.
-        self.codex.stop()
+        self.service.codex.stop()
         super().server_close()
 
 
@@ -63,11 +63,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path == '/status':
-            return self.respond(200, dict(self.server.codex.status(), bridge=True, dataFile=str(self.server.notebook.path)))
-        if path == '/vocab.json':
-            data, etag = self.server.notebook.read()
-            return self.respond(200, data, etag=etag)
+        if path in ('/status', '/vocab.json'):
+            code, data, etag = self.server.service.request('GET', path)
+            return self.respond(code, data, etag=etag)
         asset = self.server.assets.read(path)
         if asset is not None:
             return self.respond(200, *asset)
@@ -84,29 +82,10 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length', '0'))
             if length < 0:
                 raise ValueError
-            body = json.loads(self.rfile.read(length) or b'{}')
-            if not isinstance(body, dict):
-                raise ValueError
-        except (ValueError, UnicodeDecodeError):
+        except ValueError:
             return self.respond(400, {'error': 'Expected a JSON object.'})
-        if self.path == '/save':
-            try:
-                etag = self.server.notebook.save(body, self.headers.get('If-Match'))
-            except ValueError as error:
-                return self.respond(400, {'error': str(error)})
-            except OSError as error:
-                return self.respond(500, {'error': str(error)})
-            if etag is None:
-                return self.respond(412, {'error': 'Another tab changed this notebook.'})
-            return self.respond(200, {'ok': True}, etag=etag)
-        probe = self.path == '/reconnect'
-        prompt = body.get('prompt', 'Reply with OK.' if probe else None)
-        if not isinstance(prompt, str) or not prompt.strip():
-            return self.respond(400, {'error': 'Enter a question.'})
-        answer, status = self.server.codex.request(prompt, body.get('model'), probe=probe, sign_in=body.get('signIn') is True)
-        if answer is None:
-            return self.respond(503, status)
-        self.respond(200, status if probe else {'text': answer})
+        code, data, etag = self.server.service.request('POST', self.path, self.rfile.read(length), self.headers.get('If-Match'))
+        self.respond(code, data, etag=etag)
 
 
 def main():

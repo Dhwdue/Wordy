@@ -93,6 +93,9 @@ export function createSettingsPanel({ main, settings, persist, render, reviewCha
   return {
     html,
     refreshTheme,
+    get hasDraft() {
+      return Object.entries(promptDrafts).some(([name, value]) => value !== (settings.prompts[name] || prompts[name].template));
+    },
     rememberPanel() {
       const editor = $('.prompt-editor');
       if (editor) promptOpen = editor.open;

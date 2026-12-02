@@ -55,7 +55,7 @@ export function connectionHTML(settings, config, status, onboarding = false) {
     ${settings.provider !== 'custom' ? `<p class="hint"><a href="${openai ? 'https://platform.openai.com/api-keys' : 'https://platform.claude.com/settings/keys'}" target="_blank" rel="noreferrer">Get a key from ${openai ? 'OpenAI' : 'Anthropic'}</a>. API usage is billed to that account.</p>` : ''}</div>
     <label for="s-model">Model</label><input class="field" id="s-model" value="${esc(config.profile(settings).model)}" placeholder="Your installed model name">`}
     <span class="connection-label">Connection</span><div class="connection-actions"><button class="btn" id="reconnect">${button}</button>
-    <a href="docs/ai-setup.md" target="_blank" rel="noopener">Setup guide</a></div>
+    <a href="docs/ai-setup.${location.protocol === 'file:' ? 'html' : 'md'}" target="_blank" rel="noopener">Setup guide</a></div>
     <p id="ai-connection-status" role="status" class="${status.error ? 'err' : 'muted'}">${esc(message)}</p>
   </fieldset>`;
   if (!onboarding) return form;

@@ -78,6 +78,26 @@ test('portable restore preserves model/profile identity, excludes API keys, and 
   assert.deepEqual(f.read().reviewHistory, []); assert.equal(f.read().settings.profiles.openai.key, 'private-key');
 });
 
+test('the Mac preview imports saved prompts once, then keeps edits made in the app', () => {
+  const f = fixture();
+  const browser = { settings: {
+    provider: 'bridge', autoConnect: true, accent: 'green', reviewCount: 3,
+    prompts: { entry: 'Explain {{text}} in two lines.' },
+  }, quizCfg: { n: 5, cats: ['slang'] }, showEx: false };
+  f.store.migrateOnce(f.read(), browser);
+  const app = f.read();
+  assert.deepEqual(app.settings.prompts, browser.settings.prompts);
+  assert.equal(app.settings.accent, 'green');
+  assert.equal(app.settings.reviewCount, 3);
+  assert.equal(app.settings.autoConnect, true);
+  assert.deepEqual(app.quizCfg.cats, ['slang']);
+  assert.equal(app.showEx, false);
+  app.settings.prompts.entry = 'A new prompt saved in the app.';
+  f.store.persist('settings', app.settings);
+  f.store.migrateOnce(f.read(), browser);
+  assert.equal(f.read().settings.prompts.entry, app.settings.prompts.entry);
+});
+
 test('corrupted settings recover to the same fresh defaults and full storage still permits a review', () => {
   const broken = fixture({ 'vocab.review': '{', 'vocab.settings': '{', 'vocab.quiz': '[' });
   assert.deepEqual(broken.read(), fixture().read());

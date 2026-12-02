@@ -32,7 +32,7 @@ class RuntimeImportsTest(unittest.TestCase):
         self.assertEqual(imports_from(relative, 'wordy', modules), imports_from(absolute, 'wordy', modules))
 
     def test_runtime_modules_are_acyclic_and_independent_of_packaging(self):
-        paths = {'bridge': ROOT / 'bridge.py'}
+        paths = {name: ROOT / f'{name}.py' for name in ('bridge', 'desktop')}
         for path in (ROOT / 'wordy').rglob('*.py'):
             relative = path.relative_to(ROOT).with_suffix('')
             name = '.'.join(relative.parent.parts if relative.name == '__init__' else relative.parts)
@@ -43,8 +43,7 @@ class RuntimeImportsTest(unittest.TestCase):
             imports = imports_from(path.read_text(encoding='utf-8'), package, paths)
             for imported in imports:
                 self.assertNotIn(imported.split('.')[0], {'scripts', 'PyInstaller'}, (name, imported))
-                if name != 'bridge':
-                    self.assertNotEqual(imported, 'bridge', (name, imported))
+                self.assertNotIn(imported, {'bridge', 'desktop'}, (name, imported))
             graph[name] = imports.intersection(paths)
 
         def visit(name, path):
@@ -64,6 +63,6 @@ with ExitStack() as guards:
     for name in ('pathlib.Path.home', 'pathlib.Path.read_text', 'pathlib.Path.read_bytes',
                  'tempfile.TemporaryDirectory', 'subprocess.Popen'):
         guards.enter_context(patch(name, side_effect=AssertionError(name + ' ran at import time')))
-    import bridge
+import bridge, desktop
 '''
         subprocess.run([sys.executable, '-B', '-c', probe], cwd=ROOT, check=True)

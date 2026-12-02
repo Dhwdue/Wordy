@@ -2,11 +2,11 @@
 
 Run `python3 bridge.py` with Python 3.9 or newer to open a local development copy. Add `--no-open` to run it without opening a tab. The source app uses the Python standard library and browser-native modules.
 
-The Mac app bundles its Python runtime and serves the interface on loopback. To build it, install the Xcode command-line tools and run `python -m pip install -r scripts/requirements-build.txt` in a Python virtual environment on macOS, then run `python scripts/package.py`. The ZIP in `dist/` uses the build machine’s architecture and an ad hoc signature.
+The Mac app opens a native window and reads its interface from the bundle. It talks to its bundled Python worker over private pipes. To build it on macOS, install the Xcode command-line tools, run `npm ci`, and install `scripts/requirements-build.txt` in a Python virtual environment. Then run `python scripts/package.py`. Use `--preview` for a separate app and notebook under `~/Library/Application Support/Wordy Preview`.
 
 ## Existing notebooks
 
-The default Mac notebook is `~/Library/Application Support/Wordy/vocab.json`. Wordy also recognizes the older Lexicon support folder and, for source runs, a notebook beside the script. `WORDY_DATA_DIR` and `WORDY_PORT` override the defaults. To keep an existing notebook path and browser settings across Finder launches, place an optional `launch.json` in the Wordy support folder with `notebookDirectory` and `port`. Keep the same port and hostname to retain browser preferences.
+The default Mac notebook is `~/Library/Application Support/Wordy/vocab.json`. Wordy also recognizes the older Lexicon support folder and honors the `notebookDirectory` setting in `launch.json`. The `WORDY_DATA_DIR` environment variable overrides both. The browser development adapter also honors `WORDY_PORT` and can use a notebook beside the script. To bring browser preferences and prompts to the app, use **Backup JSON** in the old version and **Import backup** in the app. API keys stay in the browser and can be entered in the app if needed.
 
 ## AI requests
 
@@ -20,4 +20,4 @@ Start with the [ownership map](architecture/map.md) to find the feature or polic
 
 Use Node 22 for development. Run `npm ci`, `npm run check` and `python3 -m unittest`. The original `node test.cjs` command still checks the shipped standalone library. If you change its domain sources or the shared catalogue, run `npm run build:lib`. Refresh the dependency map with `npm run architecture:map` when imports change. Both generated outputs are checked in and verified by CI.
 
-Run `npx playwright install chromium` followed by `npm run test:browser` to exercise the normal UI through a temporary loopback server. You may point `WORDY_CHROME` to an existing Chromium executable. The test uses a temporary notebook, home and browser profile and intercepts AI traffic. For the Mac build, `python scripts/check_package.py dist/Wordy-macOS-arm64.zip` checks the extracted app and launches its actual native entry point. The browser suite can use the extracted server via `WORDY_TEST_EXECUTABLE`.
+Run `npx playwright install chromium` followed by `npm run test:browser` to exercise the shared UI using disposable data and simulated AI responses. Set `WORDY_CHROME` to use an existing Chromium executable. For the Mac build, `python scripts/check_package.py dist/Wordy-macOS-arm64.zip` checks the signature and local assets and exercises the extracted worker over its private pipes.

@@ -8,9 +8,11 @@ Ever look up a word, then look it up again a week later? Wordy keeps the word, i
 
 ## Open Wordy
 
-Download **Wordy-macOS-arm64.zip** from [Releases](https://github.com/Dhwdue/Wordy/releases). Unzip it, drag **Wordy** into **Applications**, and double-click it. Wordy opens in your usual browser and saves your words on your Mac. The download is for Macs with Apple silicon.
+Download **Wordy-macOS-arm64.zip** from [Releases](https://github.com/Dhwdue/Wordy/releases). Unzip it, drag **Wordy** into **Applications**, and double-click it. Wordy opens in its own window and saves your words on your Mac. The download is for Macs with Apple silicon.
 
-Click **Use starter words** to try *finicky* and *wiggle room*, or **Start empty** to add your own. If you’ve used Wordy or Lexicon before, **Choose a backup** lets you bring your words and study history along. New backups also carry your saved prompts and notebook preferences. API keys stay in the original browser profile. Importing copies the entries into the file shown in **Settings → Notebook file**. Future edits save there.
+Click **Use starter words** to try *finicky* and *wiggle room*, or **Start empty** to add your own. **Choose a backup** brings over your words and study history.
+
+Upgrading from the browser version? Save a copy with **Settings → Backup JSON**, then click **Quit** in the old Wordy before opening the new app. Wordy opens your existing notebook. To bring over settings and saved prompts, use **Settings → Import backup** with the copy you just saved. Enter any API keys again in the new app.
 
 ## Keep a word. Try it out.
 

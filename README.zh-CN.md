@@ -10,9 +10,11 @@
 
 ## 第一次打开
 
-从 [Releases](https://github.com/Dhwdue/Wordy/releases) 下载 **Wordy-macOS-arm64.zip**。解压后，把 **Wordy** 拖进“应用程序”，然后双击打开。生词本会在你常用的浏览器里显示，词条保存在这台 Mac 上。这个版本适用于搭载 Apple 芯片的 Mac。
+从 [Releases](https://github.com/Dhwdue/Wordy/releases) 下载 **Wordy-macOS-arm64.zip**。解压后，把 **Wordy** 拖进“应用程序”，然后双击打开。Wordy 会在自己的窗口里打开，词条保存在这台 Mac 上。这个版本适用于搭载 Apple 芯片的 Mac。
 
-想先试试看，点 **Use starter words**，从 *finicky*（挑剔的）和 *wiggle room*（回旋余地）开始。想自己记，选 **Start empty**。用过 Wordy 或 Lexicon 的话，也可以点 **Choose a backup**，把以前的生词和学习记录一起带过来。新版备份也会保存自定义提示词和生词本设置。API 密钥保留在原来的浏览器配置中。导入后，词条会存入 **Settings → Notebook file** 显示的文件，以后新增或修改的内容也保存在这里。
+想先试试看，点 **Use starter words**，从 *finicky*（挑剔的）和 *wiggle room*（回旋余地）开始。想自己记，选 **Start empty**。点 **Choose a backup** 可以导入以前的生词和学习记录。
+
+从浏览器版升级的话，先在旧版里点 **Settings → Backup JSON** 保存备份，再点 **Quit**。新版会打开现有的生词本。要带上之前的设置和自定义提示词，可以在新版里用 **Settings → Import backup** 导入刚才的备份。用过 API 密钥的话，需要在新版里重新输入。
 
 ## 记下来，再练一遍
 

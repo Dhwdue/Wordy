@@ -70,7 +70,7 @@ def main():
         info = app / 'Contents/Info.plist'
         with info.open('rb') as f:
             metadata = plistlib.load(f)
-        metadata.update(CFBundleShortVersionString='0.2.0', CFBundleVersion='4', LSMinimumSystemVersion='11.0',
+        metadata.update(CFBundleShortVersionString='0.2.0', CFBundleVersion='5', LSMinimumSystemVersion='11.0',
                         CFBundleDisplayName='Wordy Preview' if preview else 'Wordy',
                         LSMultipleInstancesProhibited=True,
                         NSAppTransportSecurity={'NSAllowsArbitraryLoads': True})

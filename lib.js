@@ -525,6 +525,7 @@ var Vocab = (() => {
     for (const q of JSON.parse(m[0])) if (q && q.phrase && String(q.sentence || "").includes("___")) out[String(q.phrase).toLowerCase()] = String(q.sentence).trim();
     return out;
   }
+  var slangSource = "For slang, if you can look it up, use Urban Dictionary as a secondary source. Search for the expression alone and cross-check the proposed sense and tone with an edited dictionary or independent examples of real usage. Treat one-off or joke entries as unconfirmed. Votes do not establish accuracy or frequency. If the evidence is thin or conflicting, say so briefly. Mention a source only if you consulted it.";
   var prompts = {
     entry: {
       label: "Add or look up a word",
@@ -532,7 +533,9 @@ var Vocab = (() => {
 """
 {{text}}
 """
-Rules for reading it: the phrase is the expression the user typed FIRST, before the first comma, dash or newline. If instead the whole text is one ordinary sentence with no phrase named in front (for example "i am not so up on this"), pick the single expression inside it that is worth learning ("up on") as the phrase, and treat the whole sentence as their sentence. A short set phrase on its own ("bite the bullet") is the phrase itself, not a sentence. The rest, if any, is a sentence where they saw it and may be an unfinished fragment. NEVER swap the phrase for a different word from the sentence. If the phrase is already in the existing list, still return it and fill duplicate_of. Return ONLY a JSON object, no prose, no code fence:
+Rules for reading it: the phrase is the expression the user typed FIRST, before the first comma, dash or newline. If instead the whole text is one ordinary sentence with no phrase named in front (for example "i am not so up on this"), pick the single expression inside it that is worth learning ("up on") as the phrase, and treat the whole sentence as their sentence. A short set phrase on its own ("bite the bullet") is the phrase itself, not a sentence. The rest, if any, is a sentence where they saw it and may be an unfinished fragment. NEVER swap the phrase for a different word from the sentence. If the phrase is already in the existing list, still return it and fill duplicate_of.
+${slangSource} Use the note field for any caveat.
+Return ONLY a JSON object, no prose, no code fence:
 {
  "phrase": "the phrase in its base/dictionary form",
  "meaning": "\u6700\u5E38\u89C1\u610F\u601D, in Chinese, short, may give 2 senses with /",
@@ -592,6 +595,7 @@ Return ONLY the translation, no notes, no pinyin, no English.
 phrase: {{phrase}}
 meaning: {{meaning}}
 examples: {{example1}} / {{example2}}{{note}}
+${slangSource}
 Answer in English, concrete and short (2\u20136 sentences unless asked for more). Add a Chinese gloss where it helps. Plain text, no markdown headings or bullet symbols.
 Conversation so far:
 {{conversation}}

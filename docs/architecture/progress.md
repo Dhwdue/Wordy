@@ -28,10 +28,10 @@ Wordy 0.1.1 at `7456bac` is the comparison point. The work lives on `refactor/ar
 | --- | --- |
 | UI, design and shared controls | [Appearance and keyboard workflows](../../tests/browser-appearance.cjs), [theme catalogue](../../tests/theme.test.mjs) |
 | Vocabulary rules and exchange | [Released library suite](../../test.cjs), [notebook contracts](../../tests/notebook.test.mjs), [study sessions](../../tests/study-session.test.mjs) |
-| HTTP, data access and cache behavior | [File revisions, conflicting saves and request validation](../../test_bridge.py), [public asset catalogue](../../test_assets.py) |
+| HTTP, data access and cache behavior | [File revisions, conflicting saves and request validation](../../tests/test_bridge.py), [public asset catalogue](../../tests/test_assets.py) |
 | State ownership, failures and retries | [Pending edits and recovery](../../tests/notebook-store.test.mjs), [browser settings and import](../../tests/browser-preferences.test.mjs), [overlapping edits](../../tests/browser-entry-concurrency.cjs) |
-| Configuration, credentials and diagnostics | [Launch precedence](../../test_launch.py), [connection state and backup redaction](../../tests/providers.test.mjs), [Codex sign-in, error reporting and shutdown](../../test_codex.py) |
-| Directory boundaries, shared tools and build | [JavaScript import and I/O rules](../../tests/architecture.test.mjs), [Python import rules](../../test_architecture.py), [generated graph](dependencies.md), [CI jobs](../../.github/workflows/checks.yml) |
+| Configuration, credentials and diagnostics | [Launch precedence](../../tests/test_launch.py), [connection state and backup redaction](../../tests/providers.test.mjs), [Codex sign-in, error reporting and shutdown](../../tests/test_codex.py) |
+| Directory boundaries, shared tools and build | [JavaScript import and I/O rules](../../tests/architecture.test.mjs), [Python import rules](../../tests/test_architecture.py), [generated graph](dependencies.md), [CI jobs](../../.github/workflows/checks.yml) |
 
 ## Acceptance and remaining scope
 

@@ -7,7 +7,7 @@ from wordy.assets import BrowserAssets
 
 class BrowserAssetsTest(unittest.TestCase):
     def test_packaged_paths_cover_the_public_urls(self):
-        root = Path(__file__).resolve().parent
+        root = Path(__file__).resolve().parents[1]
         assets = BrowserAssets(root)
         core = {'runtime-defaults.json', 'index.html', 'app.js', 'lib.js', 'styles.css', 'assets/icon.svg',
                 'docs/ai-setup.md', 'docs/ai-setup.zh-CN.md'}

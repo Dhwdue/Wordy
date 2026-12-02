@@ -7,7 +7,7 @@ import sys
 import unittest
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def imports_from(source, package, module_names):
@@ -42,7 +42,7 @@ class RuntimeImportsTest(unittest.TestCase):
             package = name if path.name == '__init__.py' else name.rpartition('.')[0]
             imports = imports_from(path.read_text(encoding='utf-8'), package, paths)
             for imported in imports:
-                self.assertNotIn(imported.split('.')[0], {'scripts', 'PyInstaller'}, (name, imported))
+                self.assertNotIn(imported.split('.')[0], {'scripts', 'PyInstaller', 'dmgbuild'}, (name, imported))
                 self.assertNotIn(imported, {'bridge', 'desktop'}, (name, imported))
             graph[name] = imports.intersection(paths)
 

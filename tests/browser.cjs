@@ -1,4 +1,4 @@
-// Test the production HTTP entry point with a disposable notebook and browser profile.
+// Exercise the shared interface with a disposable notebook and browser profile.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
@@ -19,12 +19,11 @@ async function run() {
   await new Promise(resolve => probe.close(resolve));
   const origin = 'http://localhost:' + port;
   const notebook = path.join(directory, 'vocab.json');
-  const server = spawn(process.env.WORDY_TEST_EXECUTABLE || 'python3',
-    process.env.WORDY_TEST_EXECUTABLE ? ['--no-open'] : [path.join(root, 'bridge.py'), '--no-open'], {
-      cwd: directory,
-      env: { ...process.env, HOME: directory, WORDY_PORT: String(port), WORDY_DATA_DIR: directory },
-      stdio: ['ignore', 'ignore', 'inherit'],
-    });
+  const server = spawn('python3', [path.join(root, 'bridge.py'), '--no-open'], {
+    cwd: directory,
+    env: { ...process.env, HOME: directory, WORDY_PORT: String(port), WORDY_DATA_DIR: directory },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
   const stopped = once(server, 'exit');
   let browser;
   try {

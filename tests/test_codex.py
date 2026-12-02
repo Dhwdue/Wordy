@@ -16,7 +16,7 @@ class CodexTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.work = Path(tmp.name)
-        config = json.loads(Path(__file__).with_name('runtime-defaults.json').read_text())['codex']
+        config = json.loads((Path(__file__).resolve().parents[1] / 'runtime-defaults.json').read_text())['codex']
         self.cli = Codex(config, str(self.work), self.work, {'OPENAI_API_KEY': 'private',
                                                                'CODEX_HOME': 'private'})
         self.addCleanup(self.cli.stop)

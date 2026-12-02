@@ -38,7 +38,7 @@ class HttpContractTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / 'vocab.json'
-        root = Path(__file__).resolve().parent
+        root = Path(__file__).resolve().parents[1]
         defaults = json.loads((root / 'runtime-defaults.json').read_text())
         self.codex = bridge.Codex(defaults['codex'], tmp.name, Path(tmp.name), {})
         self.server = bridge.WordyServer(('127.0.0.1', 0), bridge.NotebookFile(self.path, defaults['notebookVersion']),
@@ -121,7 +121,7 @@ class HttpContractTest(unittest.TestCase):
         self.conn.request('POST', '/save', json.dumps({'version': 1, 'entries': []}), {'If-Match': initial})
         self.assertEqual(self.conn.getresponse().status, 412)
         self.assertEqual(json.loads(self.path.read_bytes()), notebook)
-        self.conn.request('GET', '/test_bridge.py')
+        self.conn.request('GET', '/tests/test_bridge.py')
         self.assertEqual(self.conn.getresponse().status, 404)
 
     def test_existing_file_and_legacy_unconditional_save(self):

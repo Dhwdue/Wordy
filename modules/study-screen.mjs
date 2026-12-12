@@ -1,15 +1,21 @@
 import { $, esc } from './ui.mjs';
 import { spk } from './speech.mjs';
+import { loadUsage } from './usage.mjs';
 import { entryDraft, appendEntry, findDup, label } from './notebook.mjs';
-import { parseAI, parseStory, parseQuiz } from './prompts.mjs';
+import { parseAI, parseQuiz } from './prompts.mjs';
 import { hasStudyScope, pickSession } from './study.mjs';
-import { QuizSession, LearnSession } from './study-session.mjs';
+import { QuizSession, LearnSession, learningScenes, SCENE_BATCH_SIZE } from './study-session.mjs';
 import { studyLabel, setupHTML, quizHTML, learnHTML } from './study-view.mjs';
 
 // Study owns in-flight lessons and quiz rounds. The shell supplies navigation,
 // the live notebook and saved study options; neither session depends on the DOM.
-export function createStudyScreen({ entries, configs, persist, ask, configured, save, navigate, render, view }) {
-  let quiz, lesson, pending;
+export function createStudyScreen({ entries, configs, persist, ask, configured, customStory, speech, save, navigate, render, view }) {
+  let quiz, lesson, pending, listening = false;
+
+  async function writeScenes(words) {
+    const custom = customStory();
+    return learningScenes(await ask('story', words), words, custom);
+  }
 
   async function start(learn, explicit) {
     if (pending) return;
@@ -23,11 +29,10 @@ export function createStudyScreen({ entries, configs, persist, ask, configured, 
     if (configured() && (learn || cfg.src === 'ai')) {
       render();
       try {
-        const reply = await ask(learn ? 'story' : 'quiz', words);
-        generated = learn ? parseStory(reply, words).passages : parseQuiz(reply);
+        generated = learn ? await writeScenes(words.slice(0, SCENE_BATCH_SIZE)) : parseQuiz(await ask('quiz', words));
       } catch (error) {
         if (pending !== request) return;
-        alert(learn ? 'Could not write the story (' + error.message + '). Going straight to the cards.'
+        alert(learn ? 'Could not write the scenes (' + error.message + '). Going straight to the cards.'
           : 'Could not write questions (' + error.message + '). Using your own examples instead.');
       }
     }
@@ -49,12 +54,40 @@ export function createStudyScreen({ entries, configs, persist, ask, configured, 
     render();
   }
 
-  async function translatePassage() {
+  function listen() {
+    if (listening) { speech.stop(); return; }
+    const lines = [...document.querySelectorAll('.prose p')];
+    const text = lines.map(line => (line.querySelector('.scene-speaker + span') || line).textContent).join('\n');
+    listening = true;
+    $('#llisten').textContent = 'Stop';
+    speech.speak(text, () => {
+      listening = false;
+      const button = $('#llisten');
+      if (button) button.textContent = 'Listen';
+    });
+  }
+
+  async function sceneAction(id) {
+    killPops();
+    if (id === 'llisten') return listen();
+    if (id !== 'ltrans') speech.stop();
+    if (id === 'lskip') { lesson.skipToCards(); render(); return; }
     const current = lesson;
-    const done = current.toggleTranslation(text => ask('translate', text));
+    const scene = current.pi;
+    const parts = current.parts;
+    let done;
+    if (id === 'lnext') done = current.nextPassage(writeScenes);
+    if (id === 'lsimplify') done = current.toggleSimpler((text, targets) => ask('simplify', text, targets));
+    if (id === 'ltrans') done = current.toggleTranslation(text => ask('translate', text));
+    if (current.loading || current.rewrite?.pending || current.translation?.pending) {
+      render();
+      await done;
+      if (lesson !== current || current.phase !== 'story') return;
+      if (id !== 'lnext' && current.pi !== scene) return;
+      if (id === 'ltrans' && current.parts !== parts) return;
+      if (current.parts !== parts) speech.stop();
+    }
     render();
-    await done;
-    if (lesson === current) render();
   }
 
   // ---- pop-ups that sit outside #main, so a re-render cannot wipe them ----
@@ -96,9 +129,8 @@ export function createStudyScreen({ entries, configs, persist, ask, configured, 
       d.innerHTML = `<b>${esc(known.phrase)}${spk(known.phrase)}</b>${esc(known.meaning)}<div class="n">Already in your notebook</div>`;
       return place(d, sel.rect);
     }
-    const plain = lesson.passages[lesson.pi].map(x => typeof x === 'string' ? x : x.shown).join('');
     let j;
-    try { j = parseAI(await ask('entry', sel.text + ', ' + sentenceAround(plain, sel.text), entries())); }
+    try { j = parseAI(await ask('entry', sel.text + ', ' + sentenceAround(lesson.text, sel.text), entries())); }
     catch (e) { d.innerHTML = `<b>${esc(sel.text)}</b><span class="n">${esc(e.message)}</span>`; return place(d, sel.rect); }
     if (d !== document.querySelector('.peek')) return;   // the reader moved on while we were waiting
     d.innerHTML = `<b>${esc(j.phrase)}${spk(j.phrase)}</b>${esc(j.meaning)}
@@ -143,11 +175,13 @@ export function createStudyScreen({ entries, configs, persist, ask, configured, 
     sync(route) {
       if (pending && pending.view !== route) pending = null;
       if (route !== 'quiz') quiz = null;
-      if (lesson && route !== 'learn') { lesson = null; killPops(); }
+      if (lesson && route !== 'learn') { speech.stop(); lesson = null; killPops(); }
     },
     html(route, expand) {
       if (route === 'quiz') return quizHTML(quiz);
-      if (route === 'learn') return learnHTML(lesson, studyLabel(configs.learn), !!pending);
+      if (route === 'learn') return learnHTML(lesson, studyLabel(configs.learn), {
+        busy: !!pending, configured: configured(), canListen: speech.available, listening,
+      });
       const learn = route === 'lsetup';
       return setupHTML(learn, learn ? configs.learn : configs.quiz, entries(), { busy: !!pending, configured: configured(), expand });
     },
@@ -175,13 +209,14 @@ export function createStudyScreen({ entries, configs, persist, ask, configured, 
       } else if (route === 'learn') {
         if (id === 'ldone' || id === 'ldone2') leave();
         else if (id === 'ltest') { killPops(); void start(false, lesson.words); }
-        else if (id === 'lnext') { killPops(); lesson.nextPassage(); render(); }
-        else if (id === 'ltrans') { killPops(); void translatePassage(); }
-        else if (id === 'lprev' || id === 'lnextc') { lesson.stepCard(id === 'lprev' ? -1 : 1); render(); }
+        else if (target.closest('.usage')) {
+          if (button?.dataset.a === 'usage') void loadUsage(button, lesson.words[lesson.ci], ask, { previews: lesson.usage });
+        } else if (id === 'lprev' || id === 'lnextc') { speech.stop(); lesson.stepCard(id === 'lprev' ? -1 : 1); render(); }
         else if (id === 'lshow' || target.closest('.lcard')) { lesson.reveal(); render(); }
         else if (lesson.phase === 'story') {
           const word = target.closest('.tw');
-          if (word) peek(word, lesson.passages[lesson.pi][+word.dataset.k].entry);
+          if (word) peek(word, lesson.parts[+word.dataset.k].entry);
+          else if (['lnext', 'ltrans', 'lsimplify', 'llisten', 'lskip'].includes(id)) void sceneAction(id);
           else killPops();
         } else return false;
       } else return false;
@@ -202,9 +237,10 @@ export function createStudyScreen({ entries, configs, persist, ask, configured, 
         } else if (key === 'Escape') leave();
       } else if (route === 'learn') {
         if (key === 'Escape') leave();
-        else if (lesson.phase === 'story' && key === ' ') { event.preventDefault(); void translatePassage(); }
+        else if (event.target.closest('button, input, select, textarea, summary, .usage')) return true;
+        else if (lesson.phase === 'story' && key === ' ') { event.preventDefault(); void sceneAction('ltrans'); }
         else if (lesson.phase === 'cards') {
-          if (key === 'ArrowLeft' || key === 'ArrowRight') { event.preventDefault(); lesson.stepCard(key === 'ArrowLeft' ? -1 : 1); render(); }
+          if (key === 'ArrowLeft' || key === 'ArrowRight') { event.preventDefault(); speech.stop(); lesson.stepCard(key === 'ArrowLeft' ? -1 : 1); render(); }
           else if (key === ' ' || key === 'Enter') { event.preventDefault(); lesson.reveal(); render(); }
         }
       } else return false;

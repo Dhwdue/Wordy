@@ -71,6 +71,21 @@ var Vocab = (() => {
     { key: "specialized", label: "Specialized" }
   ];
   var label = (k) => (CATS.find((c) => c.key === k) || {}).label || k;
+  var usageFields = {
+    tone: "Tone",
+    equivalent: "In Chinese",
+    alternative: "At work",
+    contrast: "Compare",
+    culture: "Cultural context"
+  };
+  function normalizeUsage(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    const notes = {};
+    for (const key of Object.keys(usageFields)) {
+      if (typeof value[key] === "string" && value[key].trim()) notes[key] = value[key].trim();
+    }
+    if (Object.keys(notes).length) return notes;
+  }
   var today = (d = /* @__PURE__ */ new Date()) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
   var addDays = (d, n) => {
     const t = /* @__PURE__ */ new Date(d + "T00:00:00Z");
@@ -130,6 +145,7 @@ var Vocab = (() => {
     return { interval: 0, due: null, misses: 0, hits: 0 };
   }
   function entryDraft(j, day = today()) {
+    const usage = normalizeUsage(j.usage);
     return {
       phrase: j.phrase,
       meaning: j.meaning,
@@ -141,7 +157,8 @@ var Vocab = (() => {
       ex2: j.user_sentence ? j.example : j.example2,
       added: day,
       flag: false,
-      srs: newSchedule()
+      srs: newSchedule(),
+      ...usage && { usage }
     };
   }
   function newEntry(j, entries, day = today()) {
@@ -526,6 +543,18 @@ var Vocab = (() => {
     return out;
   }
   var slangSource = "For slang, if you can look it up, use Urban Dictionary as a secondary source. Search for the expression alone and cross-check the proposed sense and tone with an edited dictionary or independent examples of real usage. Treat one-off or joke entries as unconfirmed. Votes do not establish accuracy or frequency. If the evidence is thin or conflicting, say so briefly. Mention a source only if you consulted it.";
+  var usageGuide = `Keep each field to one short line. Omit fields that add nothing. Use the sense in the example.
+"tone": in Simplified Chinese, who would say this to whom and how it comes across. Flag irony, rudeness or ambiguity when relevant.
+"equivalent": an idiomatic Chinese expression with the same feel, different from the literal gloss.
+"alternative": a natural, neutral English way to express the same idea at work, only if useful.
+"contrast": one easily confused English expression and a brief Chinese distinction.
+"culture": for a meme or reference, explain in Chinese what makes it funny or recognizable. Avoid guessing its origin, popularity, or someone's intent.`;
+  function sceneTargets(list) {
+    return list.map((e) => {
+      const context = [e.category, e.ex1 || e.ex2, e.note, e.usage?.tone].filter(Boolean);
+      return `- ${e.phrase} (${e.meaning}) ${context.join(" | ")}`.trimEnd();
+    }).join("\n");
+  }
   var prompts = {
     entry: {
       label: "Add or look up a word",
@@ -542,12 +571,15 @@ Return ONLY a JSON object, no prose, no code fence:
  "category": "one of the category keys",
  "use": 1-5 integer, how often an average US adult would hear or use this in a normal week (5 = daily, 1 = rare),
  "note": "empty string, or one short English hint only when it matters: tone (rude / dated / \u614E\u7528 objectifying / UK only / sounds sarcastic), or a usage trap",
+ "usage": optional object for slang, idioms, memes or culturally specific expressions. Omit for ordinary words,
  "user_sentence": "the user's sentence, completed naturally if it was a fragment; empty string if they gave none",
  "example": "one new short natural sentence a native speaker would actually say, different from user_sentence",
  "example2": "a second new short natural sentence, a different situation from example",
  "duplicate_of": "exact existing phrase if this is already in the list (same phrase or trivially same form), else empty string",
  "skip": true ONLY if the text is not real English worth learning (gibberish, a typo you cannot resolve, a random string); otherwise omit this field
 }
+For the usage object:
+${usageGuide}
 Categories: {{categories}}.
 Category guide: formal = written / news / formal speech; spoken = everyday conversation, idioms everyone knows; slang = youth, internet, memes, very informal; work = meetings, office, business news; specialized = topic-bound vocabulary you only use when that topic comes up.
 Existing phrases: {{phrases}}`,
@@ -556,6 +588,18 @@ Existing phrases: {{phrases}}`,
         categories: CATS.map((c) => c.key + " = " + c.label).join("; "),
         phrases: entries.map((e) => e.phrase).join(" | ")
       })
+    },
+    usage: {
+      label: "Usage and cultural context",
+      template: `Explain how this expression comes across in US English for a Chinese speaker.
+Expression: {{phrase}}
+Meaning: {{meaning}}
+Examples: {{example1}} / {{example2}}
+Note: {{note}}
+${slangSource}
+Return only a JSON object with the relevant fields. Include at least the tone.
+${usageGuide}`,
+      values: (e) => ({ phrase: e.phrase, meaning: e.meaning, example1: e.ex1 || "", example2: e.ex2 || "", note: e.note || "" })
     },
     example: {
       label: "New example sentence",
@@ -571,20 +615,31 @@ Return ONLY a JSON array, no prose, no code fence: [{"phrase":"<the phrase, copi
       values: (list) => ({ words: list.map((e) => `- ${e.phrase} (${e.meaning}) existing: ${e.ex1}`).join("\n") })
     },
     story: {
-      label: "Learning story",
-      template: `Write a short story that uses all {{count}} English expressions below in natural context.
-Rules: wrap each target expression where it appears with double square brackets, e.g. [[eked out]] \u2014 inflect it naturally and put the brackets around the inflected form. Bracket nothing else. Use each expression exactly once.
-Natural, vivid prose an adult would read for pleasure; concrete people and situations, not a vocabulary exercise. 50 to 90 words per passage.
-Prefer ONE passage. Only if the expressions genuinely cannot share a situation, split into at most 3 passages, each its own scene. Every expression must appear somewhere.
-Return ONLY a JSON array of passage strings, no prose, no code fence: ["<passage 1>"]
+      label: "Learning scenes",
+      template: `Write short scenes for an adult learning English. Cover all {{count}} target expressions, once each. Use one or two per scene. Give unrelated expressions separate scenes.
+Use common, concrete words and short sentences (A2\u2013B1) around the targets. Keep the target expressions themselves. Show what happens so the reader can infer the meaning. Use the saved examples and notes to pick the intended sense and tone. For slang and idioms, choose a situation where the figurative sense is clear. Avoid puns or a setting where the literal reading would also fit.
+For everyday expressions, slang and work conversations, write 2\u20134 natural lines of dialogue or texts. Start each line with a short name and a colon. For formal or specialized vocabulary, write 2\u20133 plain explanatory sentences. Aim for 15\u201340 words per scene. No headings, extra idioms or definitions.
+Wrap only the target expressions in double brackets, including any natural inflections. Return only a JSON array of strings. Example format:
+["Alex: Can we meet at six?\\nSam: Is there any [[wiggle room]]? I work until six.\\nAlex: Sure. Seven is fine."]
+Targets:
 {{words}}`,
-      values: (list) => ({ count: list.length, words: list.map((e) => `- ${e.phrase} (${e.meaning})`).join("\n") })
+      values: (list) => ({ count: list.length, words: sceneTargets(list) })
+    },
+    simplify: {
+      label: "Make a scene simpler",
+      template: `Simplify this English scene for a learner. Use very short sentences and familiar words. Keep the same situation, meaning, tone and speakers. Preserve each target expression exactly once in double brackets, with natural inflections. If there are speakers, put each turn on its own line with the same name and a colon.
+Return only a JSON array containing one string. No explanation.
+Scene:
+{{text}}
+Targets:
+{{words}}`,
+      values: (text, list) => ({ text, words: sceneTargets(list) })
     },
     translate: {
       label: "Passage translation",
       template: `Translate this English passage into natural Simplified Chinese, for a Chinese speaker living in the US.
-Match the register: if the English is casual or slangy, the Chinese should be too. Natural over literal. Keep the paragraph breaks.
-Return ONLY the translation, no notes, no pinyin, no English.
+Match the register: if the English is casual or slangy, the Chinese should be too. Natural over literal. Keep speaker names in English and preserve line breaks.
+Return only the translation, with the original speaker names. Omit explanations and pinyin.
 
 {{text}}`,
       values: (text) => ({ text })
@@ -594,7 +649,7 @@ Return ONLY the translation, no notes, no pinyin, no English.
       template: `You are helping a Chinese speaker living in the US understand an English expression from their vocabulary notebook.
 phrase: {{phrase}}
 meaning: {{meaning}}
-examples: {{example1}} / {{example2}}{{note}}
+examples: {{example1}} / {{example2}}{{note}}{{usage}}
 ${slangSource}
 Answer in English, concrete and short (2\u20136 sentences unless asked for more). Add a Chinese gloss where it helps. Plain text, no markdown headings or bullet symbols.
 Conversation so far:
@@ -606,6 +661,7 @@ Assistant:`,
         example1: e.ex1,
         example2: e.ex2,
         note: e.note ? "\nnote: " + e.note : "",
+        usage: e.usage ? "\nSaved usage notes: " + JSON.stringify(normalizeUsage(e.usage) || {}) : "",
         conversation: messages.map((m) => (m.role === "user" ? "User: " : "Assistant: ") + m.text).join("\n")
       })
     },
@@ -626,10 +682,13 @@ Does it sound natural in writing?
     const values = prompt.values?.(...args) || {};
     return template.replace(/\{\{(\w+)\}\}/g, (token, key) => Object.hasOwn(values, key) ? values[key] : token);
   }
-  function parseAI(text) {
+  function parseObject(text) {
     const m = String(text).match(/\{[\s\S]*\}/);
     if (!m) throw new Error("No JSON in model reply");
-    const j = JSON.parse(m[0]);
+    return JSON.parse(m[0]);
+  }
+  function parseAI(text) {
+    const j = parseObject(text);
     if (!CATS.some((c) => c.key === j.category)) j.category = "spoken";
     j.use = usageRank(j.use);
     if (j.skip === true || j.skip === "true") throw new Error("not a phrase worth adding");

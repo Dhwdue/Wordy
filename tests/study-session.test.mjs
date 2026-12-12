@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QuizSession, LearnSession } from '../modules/study-session.mjs';
+import { QuizSession, LearnSession, learningScenes, SCENE_BATCH_SIZE } from '../modules/study-session.mjs';
 import { newEntry, starters } from '../modules/notebook.mjs';
 
 const words = () => starters.map((word, i) => ({ ...newEntry(word, []), id: i + 1 }));
@@ -60,4 +60,67 @@ test('a phrase can share a name with an Object property without providing an AI 
     const quiz = new QuizSession(all, all, 'All', blanks);
     assert.equal(typeof quiz.q.prompt, 'string');
   }
+});
+
+test('short scenes fall back to saved examples for omitted or crowded words', () => {
+  const all = [...words(), { id: 3, phrase: 'talk it over' }];
+  const crowded = '["The [[finicky]] cat needed [[wiggle room]] to [[talk it over]]."]';
+  const standard = learningScenes(crowded, all);
+  assert.deepEqual(standard.map(parts => parts[1].entry), all.slice(0, 2));
+  const custom = learningScenes(crowded, all, true);
+  assert.equal(custom.length, 1);
+  const lesson = new LearnSession(all, learningScenes('["Try [[wiggle room]]."]', all));
+  assert.equal(lesson.text, 'Try wiggle room.');
+  lesson.nextPassage();
+  assert.equal(lesson.text, all[0].ex1);
+  lesson.nextPassage();
+  assert.equal(lesson.phase, 'cards');
+  assert.deepEqual(lesson.words, all);
+});
+
+test('a late simplified scene cannot replace a later scene, or drop a target on retry', async () => {
+  const all = words();
+  const lesson = new LearnSession(all, learningScenes('["A [[finicky]] cat.","Any [[wiggle room]]?"]', all));
+  let finish;
+  const first = lesson.toggleSimpler((text, targets) => {
+    assert.equal(text, 'A finicky cat.');
+    assert.deepEqual(targets, [all[0]]);
+    return new Promise(resolve => { finish = resolve; });
+  });
+  lesson.nextPassage();
+  await lesson.toggleSimpler(async () => '["A simpler sentence."]');
+  assert(lesson.rewrite.error);
+  assert.equal(lesson.text, 'Any wiggle room?');
+  await lesson.toggleSimpler(async () => '["Some [[wiggle room]]."]');
+  finish('["[[Finicky]]."]');
+  await first;
+  assert.equal(lesson.text, 'Some wiggle room.');
+  await lesson.toggleSimpler(() => assert.fail('cached version should toggle without a request'));
+  assert.equal(lesson.text, 'Any wiggle room?');
+});
+
+test('large lessons request the next batch only at its boundary, and skip retains the whole deck', async () => {
+  const all = Array.from({ length: 2 * SCENE_BATCH_SIZE + 3 }, (_, i) => ({ id: i, phrase: 'word ' + i }));
+  const lesson = new LearnSession(all, [['First.'], ['Last.']]);
+  await lesson.nextPassage(() => assert.fail('there is another scene in this batch'));
+  await lesson.nextPassage(async () => { throw new Error('Try again'); });
+  assert.equal(lesson.loadError, 'Try again');
+  assert.equal(lesson.text, 'Last.');
+  await lesson.nextPassage(async batch => {
+    assert.deepEqual(batch, all.slice(SCENE_BATCH_SIZE, 2 * SCENE_BATCH_SIZE));
+    return [['Second batch.']];
+  });
+  assert.equal(lesson.text, 'Second batch.');
+  let finish;
+  const pending = lesson.nextPassage(batch => {
+    assert.deepEqual(batch, all.slice(-3));
+    return new Promise(resolve => { finish = resolve; });
+  });
+  await lesson.nextPassage(() => assert.fail('the next batch is already being written'));
+  lesson.skipToCards();
+  finish([['Never shown.']]);
+  await pending;
+  assert.equal(lesson.phase, 'cards');
+  assert.deepEqual(lesson.words, all);
+  assert.equal(lesson.passages.length, 3);
 });

@@ -10,6 +10,20 @@ const CATS = [
   { key: 'specialized', label: 'Specialized' },
 ];
 const label = k => (CATS.find(c => c.key === k) || {}).label || k;
+export const usageFields = {
+  tone: 'Tone', equivalent: 'In Chinese', alternative: 'At work', contrast: 'Compare', culture: 'Cultural context',
+};
+
+// Slang notes are optional. An incomplete AI answer must not prevent adding the word.
+export function normalizeUsage(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const notes = {};
+  for (const key of Object.keys(usageFields)) {
+    if (typeof value[key] === 'string' && value[key].trim()) notes[key] = value[key].trim();
+  }
+  if (Object.keys(notes).length) return notes;
+}
+
 const today = (d = new Date()) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
@@ -61,10 +75,12 @@ function newSchedule() {
 // AI lookup and the manual form both produce an editable draft. Its ID is assigned
 // when it joins the notebook, so two open drafts cannot reserve the same number.
 function entryDraft(j, day = today()) {
+  const usage = normalizeUsage(j.usage);
   return {
     phrase: j.phrase, meaning: j.meaning, category: j.category, topic: '', use: j.use, note: j.note,
     ex1: j.user_sentence || j.example, ex2: j.user_sentence ? j.example : j.example2, added: day, flag: false,
     srs: newSchedule(),
+    ...(usage && { usage }),
   };
 }
 

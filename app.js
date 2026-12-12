@@ -83,7 +83,7 @@ const entryEditor = createEntryEditor({
   main: $('#main'), entries: () => notebook.entries, ai, askAI, save, render, openChat: id => chat.open(id),
 });
 
-bindSpeech(document);
+const speech = bindSpeech(document);
 const chat = createExpressionChat({
   lookup: id => notebook.entries.find(e => e.id === id),
   configured: () => ai.status.configured,
@@ -110,7 +110,8 @@ async function recheck(signIn = false) {
   if (ai.status.testing) return;
   const checking = ai.connect(makePrompt('connection', notebook.settings.prompts), signIn);
   render();
-  if (await checking) render();
+  // Status paint already updates the sidebar. Only the connection form needs rebuilding.
+  if (await checking && (currentView === 'connect' || currentView === 'settings')) render();
 }
 function renderSaveStatus() {
   const saveState = notebookStore.status;
@@ -144,6 +145,7 @@ function welcomeHTML() {
     <button class="btn t" id="start-empty">Start empty</button></div></section>`;
 }
 const study = createStudyScreen({
+  speech, customStory: () => !!notebook.settings.prompts.story,
   entries: () => notebook.entries, configs: { quiz: notebook.quizCfg, learn: notebook.learnCfg }, persist: preferences.persist,
   ask: askAI, configured: () => ai.status.configured, save, render, view: () => currentView,
   navigate(next) { entryEditor.edit(null); navigate(next); },

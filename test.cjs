@@ -132,7 +132,8 @@ assert.strictEqual(V.reviewCount(999), 5);
 const one = V.drawReview(E, [], [], 1);
 assert.notDeepStrictEqual(V.drawReview(E, one.history, [], 1).ids, one.ids);
 const promptArgs = {
-  entry: ['test phrase', E], example: [hash], quiz: [E], story: [E], translate: ['some text'],
+  entry: ['test phrase', E], usage: [hash], example: [hash], quiz: [E], story: [E],
+  simplify: ['They had to hash it out.', [hash]], translate: ['some text'],
   chat: [hash, [{ role: 'user', text: 'Why?' }]], suggestions: [], connection: [],
 };
 for (const [name, args] of Object.entries(promptArgs)) {

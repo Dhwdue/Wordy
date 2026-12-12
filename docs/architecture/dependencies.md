@@ -9,7 +9,7 @@ Generated from the runtime imports by `npm run architecture:map`. Feature relati
 | [browser-preferences.mjs](../../modules/browser-preferences.mjs) | [study.mjs](../../modules/study.mjs), [theme.mjs](../../modules/theme.mjs) |
 | [connection-view.mjs](../../modules/connection-view.mjs) | [ui.mjs](../../modules/ui.mjs) |
 | [desktop-transport.mjs](../../modules/desktop-transport.mjs) | — |
-| [entry-editor.mjs](../../modules/entry-editor.mjs) | [exchange.mjs](../../modules/exchange.mjs), [notebook.mjs](../../modules/notebook.mjs), [prompts.mjs](../../modules/prompts.mjs), [ui.mjs](../../modules/ui.mjs) |
+| [entry-editor.mjs](../../modules/entry-editor.mjs) | [exchange.mjs](../../modules/exchange.mjs), [notebook.mjs](../../modules/notebook.mjs), [prompts.mjs](../../modules/prompts.mjs), [ui.mjs](../../modules/ui.mjs), [usage.mjs](../../modules/usage.mjs) |
 | [exchange.mjs](../../modules/exchange.mjs) | [notebook.mjs](../../modules/notebook.mjs) |
 | [expression-chat.mjs](../../modules/expression-chat.mjs) | [ui.mjs](../../modules/ui.mjs) |
 | [ledger.mjs](../../modules/ledger.mjs) | [notebook.mjs](../../modules/notebook.mjs), [speech.mjs](../../modules/speech.mjs), [study.mjs](../../modules/study.mjs), [ui.mjs](../../modules/ui.mjs) |
@@ -22,9 +22,10 @@ Generated from the runtime imports by `npm run architecture:map`. Feature relati
 | [runtime-defaults.mjs](../../modules/runtime-defaults.mjs) | — |
 | [settings-panel.mjs](../../modules/settings-panel.mjs) | [prompts.mjs](../../modules/prompts.mjs), [study.mjs](../../modules/study.mjs), [theme.mjs](../../modules/theme.mjs), [ui.mjs](../../modules/ui.mjs) |
 | [speech.mjs](../../modules/speech.mjs) | [ui.mjs](../../modules/ui.mjs) |
-| [study-screen.mjs](../../modules/study-screen.mjs) | [notebook.mjs](../../modules/notebook.mjs), [prompts.mjs](../../modules/prompts.mjs), [speech.mjs](../../modules/speech.mjs), [study-session.mjs](../../modules/study-session.mjs), [study-view.mjs](../../modules/study-view.mjs), [study.mjs](../../modules/study.mjs), [ui.mjs](../../modules/ui.mjs) |
-| [study-session.mjs](../../modules/study-session.mjs) | [study.mjs](../../modules/study.mjs) |
-| [study-view.mjs](../../modules/study-view.mjs) | [notebook.mjs](../../modules/notebook.mjs), [speech.mjs](../../modules/speech.mjs), [study.mjs](../../modules/study.mjs), [ui.mjs](../../modules/ui.mjs) |
+| [study-screen.mjs](../../modules/study-screen.mjs) | [notebook.mjs](../../modules/notebook.mjs), [prompts.mjs](../../modules/prompts.mjs), [speech.mjs](../../modules/speech.mjs), [study-session.mjs](../../modules/study-session.mjs), [study-view.mjs](../../modules/study-view.mjs), [study.mjs](../../modules/study.mjs), [ui.mjs](../../modules/ui.mjs), [usage.mjs](../../modules/usage.mjs) |
+| [study-session.mjs](../../modules/study-session.mjs) | [phrases.mjs](../../modules/phrases.mjs), [prompts.mjs](../../modules/prompts.mjs), [study.mjs](../../modules/study.mjs) |
+| [study-view.mjs](../../modules/study-view.mjs) | [notebook.mjs](../../modules/notebook.mjs), [speech.mjs](../../modules/speech.mjs), [study.mjs](../../modules/study.mjs), [ui.mjs](../../modules/ui.mjs), [usage.mjs](../../modules/usage.mjs) |
 | [study.mjs](../../modules/study.mjs) | [notebook.mjs](../../modules/notebook.mjs), [phrases.mjs](../../modules/phrases.mjs) |
 | [theme.mjs](../../modules/theme.mjs) | — |
 | [ui.mjs](../../modules/ui.mjs) | [phrases.mjs](../../modules/phrases.mjs) |
+| [usage.mjs](../../modules/usage.mjs) | [notebook.mjs](../../modules/notebook.mjs), [prompts.mjs](../../modules/prompts.mjs), [ui.mjs](../../modules/ui.mjs) |

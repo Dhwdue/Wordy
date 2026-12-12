@@ -13,7 +13,7 @@ module.exports = async function checkAIStudy(page) {
   await page.keyboard.press('Escape');
 
   const endpoint = 'https://api.openai.com/v1/chat/completions';
-  let storyMode = 'ok', stories = 0, translations = 0, quizzes = 0, quizError = false;
+  let storyMode = 'ok', stories = 0, translations = 0, quizzes = 0, quizError = false, rewrites = 0;
   let releaseTranslation, releaseStory, finishQuiz, heldQuiz;
   const firstTranslation = new Promise(resolve => { releaseTranslation = resolve; });
   const heldStory = new Promise(resolve => { releaseStory = resolve; });
@@ -24,14 +24,19 @@ module.exports = async function checkAIStudy(page) {
   await page.route(endpoint, async route => {
     const prompt = route.request().postDataJSON().messages[0].content;
     let text;
-    if (prompt.startsWith('Write a short story')) {
+    if (prompt.startsWith('Write short scenes')) {
       stories++;
       storyWords = [...prompt.matchAll(/^- (.*?) \(/gm)].map(match => match[1]);
       if (storyMode === 'hold') await heldStory;
       text = storyMode === 'invalid' ? 'no story' : JSON.stringify([
-        `I chose [[${storyWords[0]}]] for the first passage.`,
+        `Alex: What did you choose?\nSam: I chose [[${storyWords[0]}]].`,
         `We found [[${storyWords[1]}]] in the second passage.`,
+        ...storyWords.slice(2).map(phrase => `Next we tried [[${phrase}]].`),
       ]);
+    } else if (prompt.startsWith('Simplify this English scene')) {
+      rewrites++;
+      assert(prompt.includes('We found ' + storyWords[1] + ' in the second passage.'));
+      text = JSON.stringify([`Look at [[${storyWords[1]}]].`]);
     } else if (prompt.startsWith('Translate this English passage')) {
       const n = ++translations;
       if (n === 1) await firstTranslation;
@@ -56,12 +61,24 @@ module.exports = async function checkAIStudy(page) {
       await page.locator('#lstart').click();
     };
     await learn();
+    await page.locator('.scene-speaker').first().waitFor();
+    assert.deepEqual(await page.locator('.scene-speaker').allTextContents(), ['Alex', 'Sam']);
+    await page.evaluate(() => {
+      window.sceneSpeech = [];
+      speechSynthesis.speak = line => window.sceneSpeech.push(line.text);
+      speechSynthesis.cancel = () => window.sceneSpeech.push('cancel');
+    });
+    await page.getByRole('button', { name: 'Listen', exact: true }).click();
+    assert.equal(await page.locator('#llisten').textContent(), 'Stop');
+    assert.deepEqual(await page.evaluate(() => window.sceneSpeech), [`What did you choose?\nI chose ${storyWords[0]}.`]);
     await page.locator('.prose .tw').click();
     assert.equal(await page.locator('.peek b').textContent(), storyWords[0]);
     const translating = page.waitForRequest(endpoint);
     await page.locator('#ltrans').click(); await translating;
     await page.locator('#lnext').click();
     assert.equal(await page.locator('.peek').count(), 0);
+    assert.equal(await page.locator('.scene-speaker').count(), 0);
+    assert.equal(await page.evaluate(() => window.sceneSpeech.at(-1)), 'cancel');
     await page.locator('#ltrans').click();
     await page.getByText('Translation 2', { exact: true }).waitFor();
     const finished = page.waitForResponse(endpoint);
@@ -71,7 +88,20 @@ module.exports = async function checkAIStudy(page) {
     await page.locator('#ltrans').click(); assert.equal(await page.locator('.ltrans').count(), 0);
     await page.locator('#ltrans').click(); assert.equal(await page.locator('.ltrans').innerText(), 'Translation 2');
     assert.equal(translations, 2);
-    await page.locator('#lnext').click();
+    await page.getByRole('button', { name: 'Make it simpler' }).click();
+    await page.getByRole('button', { name: 'Show original' }).waitFor();
+    assert.equal(await page.locator('.prose').innerText(), `Look at ${storyWords[1]}.`);
+    assert.equal(await page.locator('.ltrans').count(), 0);
+    await page.locator('.prose .tw').click();
+    assert.equal(await page.locator('.peek b').textContent(), storyWords[1]);
+    await page.locator('#ltrans').click();
+    await page.getByText('Translation 3', { exact: true }).waitFor();
+    await page.locator('#lsimplify').click();
+    assert.equal(await page.locator('.ltrans').innerText(), 'Translation 2');
+    await page.locator('#lsimplify').click();
+    assert.equal(await page.locator('.ltrans').innerText(), 'Translation 3');
+    assert.equal(rewrites, 1);
+    await page.locator('#lskip').click();
     await page.locator('#lshow').click(); assert.equal(await page.locator('.lback').getAttribute('aria-hidden'), 'false');
     for (let i = 0; i < storyWords.length; i++) await page.locator('#lnextc').click();
     await page.locator('#ltest').click();

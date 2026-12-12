@@ -46,7 +46,7 @@ export function createBrowserPreferences(storage, { providers, reviewCount, port
       return {
         settings,
         quizCfg: { ...studyDefaults(), src: 'examples', ...local.quizCfg },
-        learnCfg: { ...studyDefaults(), ...local.learnCfg },
+        learnCfg: { ...studyDefaults(), n: 5, ...local.learnCfg },
         showEx: storage.getItem(storageKey('showEx')) !== '0',
         side: sidebar === null ? wide : sidebar === '1',
         reviewHistory: local.reviewHistory ?? [], chatPos: local.chatPos ?? null, fabPos: local.fabPos ?? null,

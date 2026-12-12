@@ -1,4 +1,6 @@
 import { grade, makeQuestion } from './study.mjs';
+import { matchPhrase } from './phrases.mjs';
+import { parseStory } from './prompts.mjs';
 
 export class QuizSession {
   #queue;
@@ -57,23 +59,102 @@ export class QuizSession {
   }
 }
 
+export const SCENE_BATCH_SIZE = 10;
+const sceneTargets = parts => parts.filter(part => part.entry).map(part => part.entry);
+
+// An omitted expression can still appear in context using its saved example.
+// Entries without a usable sentence remain in the full deck of cards.
+export function learningScenes(reply, words, customStory = false) {
+  const { passages } = parseStory(reply, words);
+  const included = new Set();
+  const scenes = [];
+  for (const parts of passages) {
+    const targets = sceneTargets(parts);
+    if (!customStory && (targets.length > 2 || targets.some(entry => included.has(entry)))) continue;
+    scenes.push(parts);
+    for (const entry of targets) included.add(entry);
+  }
+  for (const entry of words) {
+    if (included.has(entry)) continue;
+    for (const example of [entry.ex1, entry.ex2]) {
+      const match = example && matchPhrase(example, entry.phrase);
+      if (!match) continue;
+      const [start, end] = match;
+      scenes.push([example.slice(0, start), { entry, shown: example.slice(start, end) }, example.slice(end)]);
+      break;
+    }
+  }
+  if (!scenes.length) throw new Error('No short scenes were available.');
+  return scenes;
+}
+
 export class LearnSession {
   #translations = new Map();
+  #rewrites = new Map();
+  #covered;
 
   constructor(words, passages = []) {
     this.words = words;
     this.passages = passages;
+    this.#covered = Math.min(words.length, SCENE_BATCH_SIZE);
+    this.loading = false;
+    this.loadError = '';
     this.phase = passages.length ? 'story' : 'cards';
     this.pi = this.ci = 0;
     this.shown = {};
+    this.usage = new Map();
   }
 
-  get translation() { return this.#translations.get(this.pi); }
+  get hasMoreWords() { return this.#covered < this.words.length; }
+  get rewrite() { return this.#rewrites.get(this.pi); }
+  get parts() { return this.rewrite?.visible ? this.rewrite.parts : this.passages[this.pi]; }
+  get text() { return this.parts.map(part => typeof part === 'string' ? part : part.shown).join(''); }
+  get translation() { return this.#translations.get(this.parts); }
 
-  nextPassage() {
-    if (this.phase !== 'story') return;
-    if (this.pi + 1 < this.passages.length) this.pi++;
-    else this.phase = 'cards';
+  async nextPassage(writeScenes) {
+    if (this.phase !== 'story' || this.loading) return;
+    if (this.pi + 1 < this.passages.length) { this.pi++; return; }
+    if (!this.hasMoreWords) return this.skipToCards();
+    const next = this.words.slice(this.#covered, this.#covered + SCENE_BATCH_SIZE);
+    this.loading = true;
+    this.loadError = '';
+    try {
+      const scenes = await writeScenes(next);
+      if (this.phase !== 'story') return;
+      this.passages.push(...scenes);
+      this.#covered += next.length;
+      this.pi++;
+    } catch (error) {
+      this.loadError = error.message;
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  skipToCards() {
+    if (this.phase === 'story') this.phase = 'cards';
+  }
+
+  async toggleSimpler(simplify) {
+    if (this.phase !== 'story' || this.rewrite?.pending) return;
+    if (this.rewrite?.parts) {
+      this.rewrite.visible = !this.rewrite.visible;
+      return;
+    }
+    const targets = [...new Set(sceneTargets(this.parts))];
+    const result = { pending: true, visible: false, error: '' };
+    this.#rewrites.set(this.pi, result);
+    try {
+      const reply = await simplify(this.text, targets);
+      const { passages, missing } = parseStory(reply, targets);
+      if (passages.length !== 1 || missing.length) throw new Error('The simpler scene missed a word. Try again.');
+      result.parts = passages[0];
+      result.visible = true;
+    } catch (error) {
+      result.error = error.message;
+    } finally {
+      result.pending = false;
+    }
   }
 
   stepCard(direction) {
@@ -94,10 +175,9 @@ export class LearnSession {
     }
     // A reader may move on while a translation is in flight.
     const result = { pending: true, visible: true, text: '', error: '' };
-    this.#translations.set(this.pi, result);
-    const text = this.passages[this.pi].map(part => typeof part === 'string' ? part : part.shown).join('');
+    this.#translations.set(this.parts, result);
     try {
-      result.text = await translate(text);
+      result.text = await translate(this.text);
     } catch (error) {
       result.error = error.message;
       result.visible = false;

@@ -2,6 +2,7 @@ import { CATS, label } from './notebook.mjs';
 import { hasStudyScope, isDue, poolSize } from './study.mjs';
 import { esc, bold, segHTML } from './ui.mjs';
 import { spk } from './speech.mjs';
+import { usageHTML } from './usage.mjs';
 
 const QCOUNTS = [['5', '5'], ['10', '10'], ['20', '20'], ['0', 'All']];
 export function studyLabel(c) {
@@ -27,9 +28,9 @@ export function setupHTML(learn, c, entries, { busy, configured, expand }) {
     </div></div>
     ${learn || !configured ? '' : `<div class="srow"><span class="lab">Sentences</span><div>${segHTML('qsrc', [['examples', 'My examples'], ['ai', 'AI writes new ones']], c.src)}</div></div>`}
     <div class="study-start">
-      <button class="btn" id="${learn ? 'lstart' : 'qstart'}" ${busy || !pool ? 'disabled' : ''}>${busy ? (learn ? 'Writing your story…' : 'Writing questions…') : 'Start'}</button>
+      <button class="btn" id="${learn ? 'lstart' : 'qstart'}" ${busy || !pool ? 'disabled' : ''}>${busy ? (learn ? 'Writing scenes…' : 'Writing questions…') : 'Start'}</button>
       ${pool ? '' : '<span class="muted">Nothing matches this selection.</span>'}
-      ${learn && configured ? '<span class="muted">Read them in a story, then drill them as cards.</span>' : ''}
+      ${learn && configured ? '<span class="muted">Read short scenes, then review the cards.</span>' : ''}
     </div>
   </div>`;
 }
@@ -56,7 +57,19 @@ export function quizHTML(z) {
   return `<div class="qtop"><button id="qdone">‹ Done</button><span>${z.done} / ${z.total} · streak ${z.streak}</span><span>${esc(z.label)}</span></div><div class="qwrap">${strip}${body}</div>`;
 }
 
-export function learnHTML(L, scope, busy) {
+// English and Chinese share line breaks and speaker columns. Only marked English is interactive.
+function sceneHTML(parts) {
+  const lines = parts.map((part, index) => typeof part === 'string' ? esc(part)
+    : `<button class="tw" data-k="${index}">${esc(part.shown.replace(/\s+/g, ' '))}</button>`)
+    .join('').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  return lines.map(line => {
+    const turn = lines.length > 1 && line.match(/^([\p{L}][\p{L}.’-]{0,20})[:：]\s*(.+)$/u);
+    if (!turn) return `<p>${line}</p>`;
+    return `<p class="scene-line"><span class="scene-speaker">${turn[1]}</span><span>${turn[2]}</span></p>`;
+  }).join('');
+}
+
+export function learnHTML(L, scope, { busy, configured, canListen, listening }) {
   const top = (mid, right) => `<div class="qtop"><button id="ldone">‹ Done</button><span>${mid}</span><span>${right}</span></div>`;
 
   if (L.phase === 'done') {
@@ -78,7 +91,8 @@ export function learnHTML(L, scope, busy) {
         <div class="lmeta">${esc(label(e.category))}${e.flag ? ' · need work' : ''}</div>
         <div aria-hidden="${!shown}" class="lback ${shown ? 'on' : ''}"><div class="m">${esc(e.meaning)}</div>
           ${e.ex1 ? `<div class="x">${bold(e.ex1, e.phrase) || esc(e.ex1)}${spk(e.ex1)}</div>` : ''}
-          ${e.note ? `<div class="x">${esc(e.note)}</div>` : ''}</div>
+          ${e.note ? `<div class="x">${esc(e.note)}</div>` : ''}
+          ${shown ? usageHTML(e, { configured, preview: L.usage.get(e.id) }) : ''}</div>
       </div></div></div>
       <div class="ltray">
         <button class="arw ${L.ci ? '' : 'off'}" id="lprev" title="Previous">‹</button>
@@ -87,21 +101,19 @@ export function learnHTML(L, scope, busy) {
       </div>`;
   }
 
-  // story
-  const parts = L.passages[L.pi];
-  const body = parts.map((x, k) => typeof x === 'string'
-    ? esc(x).replace(/\n\n+/g, '</p><p>')
-    : `<span class="tw" data-k="${k}">${esc(x.shown)}</span>`).join('');
-  const last = L.pi + 1 >= L.passages.length;
-  return top(`Reading ${L.pi + 1} of ${L.passages.length}`, esc(scope)) + `<div class="qwrap"><div class="lwrap">
-    <div class="lstep">Written for the ${parts.filter(x => typeof x !== 'string').length} word${parts.filter(x => typeof x !== 'string').length === 1 ? '' : 's'} in this passage.</div>
-    <div class="prose"><p>${body}</p></div>
-    ${L.translation?.visible ? `<div class="ltrans">${L.translation?.pending ? '<p class="muted">Translating…</p>'
-      : (L.translation?.text || '').split(/\n\n+/).map(x => `<p>${esc(x.trim())}</p>`).join('')}</div>` : ''}
-    ${L.translation?.error ? `<div class="err">${esc(L.translation?.error)}</div>` : ''}
-  </div></div><div class="ltray">
-    <span class="lead">Highlight for a translation.</span>
+  const last = !L.hasMoreWords && L.pi + 1 === L.passages.length;
+  const count = 'Scene ' + (L.pi + 1) + (L.hasMoreWords ? '' : ' of ' + L.passages.length);
+  const simplifyLabel = L.rewrite?.pending ? 'Simplifying…' : L.rewrite?.visible ? 'Show original' : 'Make it simpler';
+  const error = L.loadError || L.rewrite?.error || L.translation?.error;
+  return top(count, last ? '' : '<button id="lskip">Skip to cards</button>') + `<div class="qwrap"><div class="lwrap">
+    <div class="prose scene">${sceneHTML(L.parts)}</div>
+    ${L.translation?.visible ? `<div class="ltrans scene" lang="zh-CN">${L.translation.pending ? '<p class="muted">Translating…</p>'
+      : sceneHTML([L.translation.text])}</div>` : ''}
+    ${error ? `<p class="scene-error err" role="alert">${esc(error)}</p>` : ''}
+  </div></div><div class="ltray scene-actions">
     <button class="btn q" id="ltrans" ${L.translation?.pending ? 'disabled' : ''}>${L.translation?.visible && !L.translation?.pending ? 'Hide 中文' : '中文'}</button>
-    <button class="btn" id="lnext">${last ? 'Now the cards' : 'Next passage'}</button>
+    ${canListen ? `<button class="btn q" id="llisten">${listening ? 'Stop' : 'Listen'}</button>` : ''}
+    <button class="btn q" id="lsimplify" ${L.rewrite?.pending ? 'disabled' : ''}>${simplifyLabel}</button>
+    <button class="btn" id="lnext" ${L.loading ? 'disabled' : ''}>${L.loading ? 'Writing scenes…' : last ? 'Now the cards' : 'Next scene'}</button>
   </div>`;
 }

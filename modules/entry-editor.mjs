@@ -2,6 +2,7 @@ import { $, esc, segHTML } from './ui.mjs';
 import { CATS, entryDraft, appendEntry, duplicateForDraft, findDup, mergeSentence } from './notebook.mjs';
 import { fromCSV, uniqueCsvEntries } from './exchange.mjs';
 import { parseAI } from './prompts.mjs';
+import { usageHTML, loadUsage, editUsage, editedUsage } from './usage.mjs';
 
 // Manual additions, AI lookups and bulk fixes all go through the same editor and commit path.
 export function createEntryEditor({ main, entries, ai, askAI, save, render, openChat }) {
@@ -111,6 +112,7 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
       ${exrow('ex1', 'example 1')}${typed}
       ${exrow('ex2', 'example 2')}
       <input class="field form-note" data-f="note" value="${esc(e.note)}" placeholder="note (tone, caution) — optional">
+      ${usageHTML(e, { editable: true, configured })}
       ${dup}
       <div class="act">
         <button class="btn" data-a="save">${extra.dup ? 'Save anyway' : 'Save'}</button>
@@ -126,13 +128,13 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
     for (const el of root.querySelectorAll('[data-f]')) e[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value.trim();
     e.category = root.querySelector('.seg button.on').dataset.v;
     e.use = root.querySelectorAll('.udot.on').length || 3;
+    if (root.querySelector('.usage-body[data-edited]')) e.usage = editedUsage(root);
     return e;
   }
 
   function stillEditing(form, original) {
     if (!form.isConnected) return false;
-    const current = readForm(form);
-    return Object.keys(original).every(field => current[field] === original[field]);
+    return JSON.stringify(readForm(form)) === JSON.stringify(original);
   }
 
   async function regen(form, which, btn) {
@@ -208,6 +210,12 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
     }
     if (b?.dataset.re) return regen(form, b.dataset.re, b);
     if (!b?.dataset.a) return;
+    if (b.dataset.a === 'edit-usage') return editUsage(b);
+    if (b.dataset.a === 'usage') {
+      const fields = readForm(form);
+      if (!fields.phrase) return alert('Enter a phrase first.');
+      return loadUsage(b, fields, askAI, { stillEditing: () => stillEditing(form, fields) });
+    }
     const mode = form.dataset.mode, item = mode === 'bulk' ? bulk.items[+form.dataset.qi] : null;
     const entry = item ? item.entry : mode === 'new' ? pending.entry : entries().find(e => e.id === editing);
     if (b.dataset.a === 'ask') return openChat(entry.id);
@@ -217,6 +225,7 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
       if (!updated.phrase || !updated.meaning) return alert('Enter a phrase and a meaning before saving.');
       b.disabled = true;
       Object.assign(entry, updated);
+      if (updated.usage && !Object.keys(updated.usage).length) delete entry.usage;
       if (mode !== 'edit') appendEntry(entries(), entry);
       if (item) { item.open = false; item.status = 'added'; }
       else { pending = null; editing = null; }

@@ -43,6 +43,10 @@ test('keeps released keys, values and migration behavior', () => {
 
 test('one launch policy handles missing notebooks, empty backups, deferred setup and returning users', () => {
   const f = fixture();
+  assert.equal(f.read().learnCfg.n, 5);
+  assert.equal(f.read().quizCfg.n, 10);
+  f.store.persist('learnCfg', { n: 10 });
+  assert.equal(f.read().learnCfg.n, 10);
   assert.equal(f.store.firstView({ entries: [] }), 'welcome');
   assert.equal(f.store.firstView({ entries: [{}] }), 'ledger');
   f.store.markStarted(true);

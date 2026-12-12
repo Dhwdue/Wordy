@@ -8,7 +8,7 @@ const domain = new Set(['notebook', 'exchange', 'phrases', 'study', 'study-sessi
 const adapters = new Set(['notebook-store', 'browser-preferences', 'ai-connection', 'desktop-transport']);
 const features = new Set(['entry-editor', 'ledger', 'expression-chat', 'settings-panel', 'study-screen']);
 const views = new Set(['connection-view', 'study-view']);
-const sharedUI = new Set(['ui', 'speech']);
+const sharedUI = new Set(['ui', 'speech', 'usage']);
 const fileName = file => posix.basename(file, '.mjs');
 
 test('all native modules are reachable, acyclic, local and point inwards', () => {

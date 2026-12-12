@@ -39,6 +39,7 @@ module.exports = async function checkChat(page) {
     assert.equal(await page.locator('#chatsend').isDisabled(), true);
     await page.locator('#chatx').click();
     await second.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Ask about this expression' }).click();
     await page.locator('#chat textarea').fill('my unsent draft');
     const oldResponse = page.waitForResponse(endpoint);
     releaseFirst(); await oldResponse;

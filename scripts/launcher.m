@@ -234,7 +234,9 @@ typedef void (^Reply)(id, NSString *);
   initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))completion {
     NSAlert *alert = [NSAlert new];
     alert.messageText = message;
-    [alert addButtonWithTitle:@"Continue"];
+    BOOL deleting = [message hasPrefix:@"Delete “"];
+    NSButton *confirm = [alert addButtonWithTitle:deleting ? @"Delete" : @"Continue"];
+    confirm.hasDestructiveAction = deleting;
     [alert addButtonWithTitle:@"Cancel"];
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) { completion(result == NSAlertFirstButtonReturn); }];
 }

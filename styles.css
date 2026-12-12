@@ -111,7 +111,7 @@ input[type=checkbox]{accent-color:var(--accent)}
 @media (prefers-reduced-motion:reduce){.seg .thumb{transition:none}}
 /* table */
 table{width:100%;border-collapse:collapse;margin-top:10px;table-layout:fixed}
-col.c-ph{width:19%}col.c-mn{width:26%}col.c-ex{width:auto}col.c-cat{width:15%}col.c-use{width:78px}
+col.c-ph{width:19%}col.c-mn{width:26%}col.c-ex{width:auto}col.c-cat{width:15%}col.c-use{width:96px}
 th{text-align:left;font-weight:600;color:var(--ink2);font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;padding:4px 10px 6px 0;white-space:nowrap}
 th[data-sort]{cursor:pointer}
 th[data-sort]>button{font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:inherit}
@@ -123,6 +123,16 @@ tr.row:hover td{background:color-mix(in srgb,var(--fill) 60%,transparent)}
 tr.row.sel td{background:var(--fill)}
 tr.row td:first-child{border-radius:8px 0 0 8px;padding-left:6px}
 tr.row td:last-child{border-radius:0 8px 8px 0}
+.row-use{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.row-more{opacity:0;width:24px;height:24px;flex:none;border-radius:6px;font-size:11px;letter-spacing:1px;color:var(--ink2)}
+.row:hover .row-more,.row.sel .row-more,.row-more:focus-visible,.row-more[aria-expanded=true]{opacity:1}
+.row-more:hover,.row-more[aria-expanded=true]{background:var(--fill2);color:var(--ink)}
+@media(hover:none){.row-more{opacity:1}}
+.row-menu{position:fixed;z-index:40;display:grid;min-width:148px;max-width:calc(100vw - 12px);padding:5px;border:1px solid var(--hair);border-radius:11px;background:var(--paper);box-shadow:0 5px 22px rgba(0,0,0,.16)}
+.row-menu button{text-align:left;padding:6px 10px;font-weight:500;font-size:13px;border-radius:6px}
+.row-menu [data-action=delete]{color:var(--bad)}
+.row-menu button:disabled{opacity:.45}
+.row-menu button:enabled:hover,.row-menu button:focus-visible{background:var(--fill);outline:none}
 td.ph{font-weight:600}
 td.exc{color:var(--ink2);font-size:13px}
 td.exc div+div{margin-top:2px}
@@ -180,7 +190,9 @@ td.editing-cell{padding:8px 0}
 .udot{cursor:pointer;color:var(--fill2);font-size:16px;line-height:1}
 .udot.on{color:var(--accent)}
 .typed{font-size:12px;color:var(--ink2);margin-top:4px;padding-left:2px}
-.dup{margin-top:10px;color:var(--bad)}
+.dup{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px;margin-top:14px;padding-left:10px;border-left:2px solid var(--accent);font-size:13px;overflow-wrap:anywhere}
+.dup span:first-child{color:var(--ink2)}
+.dup b{font-weight:600}
 /* review (stories) */
 .story{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:8px;
   text-align:left;margin-top:18px;padding:14px 12px 14px 0;min-height:94px;user-select:none}

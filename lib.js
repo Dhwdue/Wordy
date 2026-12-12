@@ -563,11 +563,13 @@ var Vocab = (() => {
 {{text}}
 """
 Rules for reading it: the phrase is the expression the user typed FIRST, before the first comma, dash or newline. If instead the whole text is one ordinary sentence with no phrase named in front (for example "i am not so up on this"), pick the single expression inside it that is worth learning ("up on") as the phrase, and treat the whole sentence as their sentence. A short set phrase on its own ("bite the bullet") is the phrase itself, not a sentence. The rest, if any, is a sentence where they saw it and may be an unfinished fragment. NEVER swap the phrase for a different word from the sentence. If the phrase is already in the existing list, still return it and fill duplicate_of.
+This learner knows basic English. For a familiar word given alone, lead with its widely used US slang sense if one exists. For example, bare "cook" means perform brilliantly or be on a roll. Distinguish "I'm cooked" (I'm in trouble) and "let him cook" (give him a chance). Keep the expression the user entered. Otherwise give the ordinary meaning. Avoid hunting for obscure slang or metaphors. Context always wins, including literal uses like "I cook dinner."
+Use one consistent sense for the Chinese meaning, category, frequency, usage and both examples. Include usage for slang.
 ${slangSource} Use the note field for any caveat.
 Return ONLY a JSON object, no prose, no code fence:
 {
  "phrase": "the phrase in its base/dictionary form",
- "meaning": "\u6700\u5E38\u89C1\u610F\u601D, in Chinese, short, may give 2 senses with /",
+ "meaning": "the intended sense in concise natural Chinese",
  "category": "one of the category keys",
  "use": 1-5 integer, how often an average US adult would hear or use this in a normal week (5 = daily, 1 = rare),
  "note": "empty string, or one short English hint only when it matters: tone (rude / dated / \u614E\u7528 objectifying / UK only / sounds sarcastic), or a usage trap",

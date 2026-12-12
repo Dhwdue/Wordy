@@ -33,7 +33,7 @@ export function visibleEntries(entries, { scope, query, sortKey, sortDir }, day 
 
 // The notebook owns entries and persisted preferences. Selection, sorting and the current
 // review page belong to this view and can be discarded when a backup replaces the notebook.
-export function createLedger(notebook, { editor, persist, render, selectionChanged }) {
+export function createLedger(notebook, { editor, persist, render, selectionChanged, askAbout, canAsk }) {
   const main = $('#main');
   const list = { scope: { kind: 'all' }, query: '', sortKey: 'new', sortDir: 'desc', selected: null };
   const review = { ids: [], i: 0, dirty: true };
@@ -52,7 +52,8 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
     for (const e of rows) {
       if (editor.editingId === e.id) { h += `<tr><td colspan="5" class="editing-cell">${editor.editHTML(e)}</td></tr>`; continue; }
       const ph = (e.flag ? `<mark>${esc(e.phrase)}</mark>` : esc(e.phrase)) + (e.star ? ' <span class="star on">★</span>' : '') + spk(e.phrase);
-      h += `<tr class="row ${list.selected === e.id ? 'sel' : ''}" data-id="${e.id}"><td class="ph">${ph}</td><td>${esc(e.meaning)}${ex && e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</td><td class="exc">${ex ? `<div>${esc(e.ex1)}</div>${e.ex2 ? `<div>${esc(e.ex2)}</div>` : ''}` : ''}</td><td class="cat">${label(e.category)}</td><td>${dots(e.use)}</td></tr>`;
+      h += `<tr class="row ${list.selected === e.id ? 'sel' : ''}" data-id="${e.id}"><td class="ph">${ph}</td><td>${esc(e.meaning)}${ex && e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</td><td class="exc">${ex ? `<div>${esc(e.ex1)}</div>${e.ex2 ? `<div>${esc(e.ex2)}</div>` : ''}` : ''}</td><td class="cat">${label(e.category)}</td>
+        <td aria-label="Usage frequency ${e.use} out of 5"><div class="row-use">${dots(e.use)}<button class="row-more" aria-label="More actions for ${esc(e.phrase)}" aria-haspopup="menu" title="More actions">•••</button></div></td></tr>`;
     }
     return h + '</table>';
   }
@@ -159,6 +160,69 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
     selectionChanged();
   }
 
+  function editRow(id) {
+    editor.edit(id);
+    list.selected = null;
+    render();
+  }
+
+  function openRowMenu(row, x, y) {
+    const id = Number(row.dataset.id);
+    const trigger = row.querySelector('.row-more');
+    const menu = document.createElement('div');
+    menu.className = 'row-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', trigger.getAttribute('aria-label'));
+    menu.innerHTML = `<button role="menuitem" data-action="edit" ${editor.hasDraft ? 'disabled' : ''}>Edit</button>
+      ${canAsk() ? '<button role="menuitem" data-action="ask">Ask about this expression</button>' : ''}
+      <button role="menuitem" data-action="delete">Delete…</button>`;
+    main.append(menu);
+    trigger.setAttribute('aria-expanded', 'true');
+    menu.style.left = Math.max(6, Math.min(x, innerWidth - menu.offsetWidth - 6)) + 'px';
+    menu.style.top = Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 6)) + 'px';
+    const items = [...menu.querySelectorAll('button:enabled')];
+    function close(restoreFocus = false) {
+      trigger.setAttribute('aria-expanded', 'false');
+      menu.remove();
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('blur', dismiss);
+      if (restoreFocus) trigger.focus({ preventScroll: true });
+    }
+    function dismiss() { close(); }
+    function outside(event) { if (!menu.contains(event.target)) close(); }
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    window.addEventListener('blur', dismiss);
+    menu.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.key === 'Escape' || event.key === 'Tab') return close(true);
+      if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      event.preventDefault();
+      const index = items.indexOf(document.activeElement);
+      items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    });
+    menu.addEventListener('click', event => {
+      event.stopPropagation();
+      const action = event.target.dataset.action;
+      if (!action) return;
+      close(true);
+      if (action === 'delete') editor.remove(id);
+      if (action === 'edit') editRow(id);
+      if (action === 'ask') askAbout(id);
+    });
+    items[0].focus({ preventScroll: true });
+  }
+
+  main.addEventListener('contextmenu', event => {
+    const row = event.target.closest('#rows tr.row');
+    if (!row) return;
+    event.preventDefault();
+    openRowMenu(row, event.clientX, event.clientY);
+  });
+
   main.addEventListener('click', ev => {
     const t = ev.target;
     if (!$('#add') || t.closest('.form, .seg, [data-say], #addbtn, #add-manual, #expand')) return;
@@ -185,12 +249,17 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
       return;
     }
     const row = t.closest('#rows tr.row');
+    const more = t.closest('.row-more');
+    if (more) {
+      const rect = more.getBoundingClientRect();
+      return openRowMenu(row, rect.left, rect.bottom + 3);
+    }
     if (row) select(+row.dataset.id); // Preserve the DOM for the subsequent double-click.
     else if (list.selected) select(null);
   });
   main.addEventListener('dblclick', ({ target }) => {
     const row = target.closest('#rows tr.row');
-    if (row) { editor.edit(+row.dataset.id); list.selected = null; render(); }
+    if (row && !target.closest('.row-more')) editRow(+row.dataset.id);
   });
   main.addEventListener('input', ({ target }) => {
     if (target.id === 'q') { list.query = target.value; redrawRows(); }
@@ -211,6 +280,7 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
 
   return {
     html, sidebarHTML,
+    clearSelection(id) { if (list.selected === id) list.selected = null; },
     get contextId() { return editor.editingId || list.selected; },
     setScope(kind, cat) { list.scope = kind === 'cat' ? { kind, cat } : { kind }; editor.edit(null); },
     invalidateReview,

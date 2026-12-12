@@ -81,6 +81,7 @@ function askAI(name, ...args) {
 }
 const entryEditor = createEntryEditor({
   main: $('#main'), entries: () => notebook.entries, ai, askAI, save, render, openChat: id => chat.open(id),
+  onRemoved(id) { ledger.clearSelection(id); chat.closeFor(id); },
 });
 
 const speech = bindSpeech(document);
@@ -94,7 +95,7 @@ const chat = createExpressionChat({
 });
 
 const ledger = createLedger(notebook, { editor: entryEditor, persist: preferences.persist,
-  render, selectionChanged: updateChatTarget });
+  render, selectionChanged: updateChatTarget, askAbout: id => chat.open(id), canAsk: () => ai.status.configured });
 
 function updateChatTarget() {
   if (immersiveStudy()) {
@@ -196,7 +197,7 @@ function render() {
     default: throw new Error('Unknown view: ' + currentView);
   }
   renderSaveStatus(); paintConnection(notebook.settings, providerConfig, ai.status);
-  if (currentView === 'ledger' && !entryEditor.hasDraft && innerWidth > 700) $('#add')?.focus();
+  if (currentView === 'ledger' && !entryEditor.hasDraft && innerWidth > 700) $('#add')?.focus({ preventScroll: true });
   if (currentView === 'quiz' && study.finishedQuiz) $('#qdone')?.focus();
   placeThumbs(); updateChatTarget();
 }

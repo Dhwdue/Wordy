@@ -76,8 +76,8 @@ export function createExpressionChat({ lookup, configured, respond, suggestions,
     ev.stopPropagation();
   });
   document.querySelector('#main').addEventListener('contextmenu', ev => {
-    const row = ev.target.closest('tr.row, tr[data-ask]'), review = ev.target.closest('#review');
-    const id = row ? +(row.dataset.id || row.dataset.ask) : review ? +review.dataset.id : 0;
+    const row = ev.target.closest('tr[data-ask]'), review = ev.target.closest('#review');
+    const id = row ? +row.dataset.ask : review ? +review.dataset.id : 0;
     if (id) { ev.preventDefault(); open(id); }
   });
 
@@ -116,6 +116,7 @@ export function createExpressionChat({ lookup, configured, respond, suggestions,
 
   return {
     open, close,
+    closeFor(id) { if (current?.entry.id === id) close(); },
     setTarget(entry, showShortcut) {
       target = entry;
       button.hidden = !entry || !showShortcut || !configured();

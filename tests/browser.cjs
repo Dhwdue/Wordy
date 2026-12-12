@@ -70,7 +70,7 @@ async function run() {
     await stale.locator('#resolve-save').click();
     const recovered = JSON.parse(await fs.readFile(await (await recovery).path(), 'utf8'));
     assert(recovered.entries.some(e => e.phrase === 'tab draft'));
-    await stale.getByRole('cell', { name: 'take stock' }).waitFor();
+    await stale.getByRole('cell', { name: 'take stock', exact: true }).waitFor();
     await stale.close();
 
     const cell = page.getByRole('cell', { name: 'take stock', exact: true });
@@ -121,6 +121,7 @@ async function run() {
     await require('./browser-study.cjs')(page);
     await require('./browser-entry-concurrency.cjs')(page, notebook);
     await require('./browser-usage.cjs')(page, notebook);
+    await require('./browser-row-delete.cjs')(page, notebook);
     await require('./browser-appearance.cjs')(page);
     assert.deepEqual(errors, []);
     console.log('Browser workflows passed');

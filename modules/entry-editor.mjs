@@ -5,7 +5,7 @@ import { parseAI } from './prompts.mjs';
 import { usageHTML, loadUsage, editUsage, editedUsage } from './usage.mjs';
 
 // Manual additions, AI lookups and bulk fixes all go through the same editor and commit path.
-export function createEntryEditor({ main, entries, ai, askAI, save, render, openChat }) {
+export function createEntryEditor({ main, entries, ai, askAI, save, render, openChat, onRemoved }) {
   let draft = '', editing = null, pending = null, activeLookup = null, error = '';
   const newBatch = (total = 0) => ({ text: '', active: total > 0, items: [], done: 0, total, message: '' });
   let bulk = newBatch();
@@ -96,11 +96,37 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
     bulk.message = `Added ${fresh.length} from CSV.`; render();
   }
 
+  function remove(id) {
+    const list = entries();
+    const index = list.findIndex(e => e.id === id);
+    if (index < 0) return;
+    const entry = list[index];
+    if (!confirm(`Delete “${entry.phrase}” from your notebook?\n\n${entry.meaning}`)) return;
+    list.splice(index, 1);
+    if (editing === id) editing = null;
+    // A row can be deleted while an unrelated edit is still open.
+    const draftForm = (pending || editing) && main.querySelector('.form');
+    if (pending?.dup === entry) pending.dup = findDup(pending.entry.phrase, list);
+    onRemoved(id);
+    void save();
+    render();
+    if (draftForm) {
+      const replacement = main.querySelector('.form');
+      if (replacement) {
+        draftForm.querySelector('.dup')?.remove();
+        const duplicate = replacement.querySelector('.dup');
+        if (duplicate) draftForm.querySelector('.usage').before(duplicate);
+        draftForm.querySelector('[data-a=save]').textContent = replacement.querySelector('[data-a=save]').textContent;
+        replacement.replaceWith(draftForm);
+      }
+    }
+  }
+
   function formHTML(e, mode, extra = {}) {
     const configured = ai.status.configured;
     const udots = [1, 2, 3, 4, 5].map(u => `<button type="button" class="udot ${u <= e.use ? 'on' : ''}" data-u="${u}" aria-label="${u} out of 5" aria-pressed="${u === e.use}">●</button>`).join('');
     const typed = extra.typed && extra.sentence && extra.sentence !== extra.typed ? `<div class="typed">you typed: ${esc(extra.typed)}</div>` : '';
-    const dup = extra.dup ? `<div class="dup">Already in the list as <b>${esc(extra.dup.phrase)}</b> — ${esc(extra.dup.meaning)}</div>` : '';
+    const dup = extra.dup ? `<div class="dup"><span>Already saved</span><b>${esc(extra.dup.phrase)}</b><span>${esc(extra.dup.meaning)}</span></div>` : '';
     const exrow = (f, ph) => `<div class="exrow"><textarea class="field" data-f="${f}" rows="1" placeholder="${ph}">${esc(e[f])}</textarea>${configured ? `<button type="button" class="btn t" data-re="${f}" title="New example">↻</button>` : ''}</div>`;
     return `<div class="form glass" data-mode="${mode}" data-qi="${extra.qi ?? ''}">
       <div class="g">
@@ -112,10 +138,10 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
       ${exrow('ex1', 'example 1')}${typed}
       ${exrow('ex2', 'example 2')}
       <input class="field form-note" data-f="note" value="${esc(e.note)}" placeholder="note (tone, caution) — optional">
-      ${usageHTML(e, { editable: true, configured })}
       ${dup}
+      ${usageHTML(e, { editable: true, configured })}
       <div class="act">
-        <button class="btn" data-a="save">${extra.dup ? 'Save anyway' : 'Save'}</button>
+        <button class="btn" data-a="save">${extra.dup ? 'Save separately' : 'Save'}</button>
         <button class="btn q" data-a="cancel">${mode === 'new' ? 'Discard' : mode === 'bulk' ? 'Skip' : 'Cancel'}</button>
         ${mode === 'bulk' ? `<button class="btn q" data-q="retry" data-i="${extra.qi}" ${extra.busy ? 'disabled' : ''}>${extra.busy ? '…' : 'Ask again'}</button>` : ''}
         ${mode === 'edit' && configured ? '<button class="btn t" data-a="ask">Ask about this expression</button>' : ''}
@@ -233,19 +259,12 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
       if (form.isConnected) render();
       return;
     }
-    if (b.dataset.a === 'delete') {
-      if (!confirm('Delete "' + entry.phrase + '"?')) return;
-      const list = entries();
-      list.splice(list.indexOf(entry), 1);
-      pending = null; editing = null;
-      await save();
-      if (form.isConnected) render();
-      return;
-    }
+    if (b.dataset.a === 'delete') return remove(entry.id);
     pending = null; editing = null; render();
   });
 
   return {
+    remove,
     get editingId() { return editing; },
     get hasDraft() { return !!(pending || editing); },
     get adding() { return !!activeLookup; },

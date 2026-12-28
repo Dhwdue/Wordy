@@ -42,7 +42,7 @@ module.exports = async function checkEditorOwnership(page, notebookFile) {
     await page.locator('[data-seg="method"] [data-v="openai"]').click();
     await page.locator('#s-key').fill('editor-test-key');
     await page.locator('#gear').click();
-    const existing = page.getByRole('cell', { name: 'finicky', exact: true });
+    const existing = page.getByRole('cell', { name: 'conk out', exact: true });
     const edit = page.locator('.form[data-mode="edit"]');
     for (const reply of [{ text: sample('abandoned lookup') }, { error: 'abandoned error' }]) {
       const lookup = hold();

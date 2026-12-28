@@ -111,7 +111,13 @@ input[type=checkbox]{accent-color:var(--accent)}
 @media (prefers-reduced-motion:reduce){.seg .thumb{transition:none}}
 /* table */
 table{width:100%;border-collapse:collapse;margin-top:10px;table-layout:fixed}
-col.c-ph{width:19%}col.c-mn{width:26%}col.c-ex{width:auto}col.c-cat{width:15%}col.c-use{width:96px}
+#rows th[data-sort=phrase]{width:19%}
+#rows th.meaning{width:26%}
+#rows th[data-sort=cat]{width:15%}
+#rows th[data-sort=use]{width:96px}
+#rows .compact th[data-sort=phrase]{width:27%}
+#rows .compact th.meaning{width:auto}
+#rows .compact .exc,#rows .compact .note{display:none}
 th{text-align:left;font-weight:600;color:var(--ink2);font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;padding:4px 10px 6px 0;white-space:nowrap}
 th[data-sort]{cursor:pointer}
 th[data-sort]>button{font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:inherit}
@@ -137,7 +143,7 @@ td.ph{font-weight:600}
 td.exc{color:var(--ink2);font-size:13px}
 td.exc div+div{margin-top:2px}
 td.cat{color:var(--ink2);font-size:13px}
-td .note{color:var(--ink2);font-size:12.5px;margin-top:2px}
+td .note{color:var(--ink2);font-size:12.5px;margin-top:2px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .star{color:var(--ink2);opacity:.35}
 .star.on{color:#e8a33d;opacity:1}
 button.star{font-size:15px;line-height:1;padding:2px 4px}
@@ -158,33 +164,31 @@ tr:hover .spk,.choice:hover .spk,.card .spk,.story:hover .spk,.queue-row:hover .
 td .form{margin:0}
 td.editing-cell{padding:8px 0}
 .empty-list{margin-top:20px}
-.form .g{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:center}
+.form .g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:10px;align-items:start}
+.form .g>span{padding-top:7px}
 .form .ph{font-weight:600}
-.form-note{margin-top:10px;padding:5px 10px}
 .btn.danger{color:var(--bad)}
 .form .exrow{display:flex;gap:6px;align-items:center;margin-top:10px}
 .form textarea{resize:vertical;min-height:34px;line-height:1.4;display:block}
 .form .act{display:flex;gap:8px;align-items:center;margin-top:14px;flex-wrap:wrap}
 .form .act .r{margin-left:auto;display:flex;gap:12px;align-items:center;color:var(--ink2);font-size:12.5px}
 .form .segrow{margin-top:12px}
-.usage{margin-top:12px;text-align:left;overflow-wrap:anywhere}
-.usage summary{width:fit-content;cursor:pointer;color:var(--accent);font:600 13px/1.5 var(--sans)}
-.usage summary:hover{text-decoration:underline}
-.usage-body{max-width:65ch;font:400 14px/1.55 var(--sans)}
-.usage-list,.usage-edit{margin:12px 0 0;display:grid;gap:9px 16px}
-.usage-list,.usage-edit label{grid-template-columns:8em minmax(0,1fr)}
-.usage-list dt,.usage-edit label{color:var(--ink2);font-size:13px}
-.usage-list dd{margin:0;white-space:pre-wrap}
-.usage-edit label{display:grid;gap:4px 16px;align-items:baseline}
-.usage-edit textarea.field{color:var(--ink);font-size:14px;field-sizing:content}
-.usage-actions{margin-top:8px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.usage-actions .btn.t:first-child{padding-left:0}
-.lcard .usage{margin:18px auto 0;max-width:460px}
-.lcard .usage summary{margin-inline:auto}
-.lcard .usage-actions{justify-content:center}
-.lcard .usage-list{border-top:1px solid var(--hair);padding-top:14px}
+.meaning-fields{background:var(--fill);border-radius:9px;padding:7px 11px}
+.meaning-fields:focus-within{background:var(--paper);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
+.form .meaning-fields textarea,.usage-extra textarea{border:0;padding:0;min-width:0;min-height:1.4em;width:100%;field-sizing:content;resize:none;background:none}
+.form .meaning-fields textarea{outline:0}
+.meaning-fields>textarea{font-weight:550}
+.hint-row{margin-top:3px;display:flex;align-items:center;gap:6px}
+.hint-row textarea,.hint-row .btn.t{font-size:13px;color:var(--ink2)}
+.hint-row .btn.t{padding:0;color:var(--accent);min-height:0;white-space:nowrap}
+.usage-extra label,.usage-list{margin:10px 0 0;display:grid;grid-template-columns:8em minmax(0,1fr);gap:6px 12px;text-align:left;align-items:baseline}
+.usage-extra label,.usage-list dt{color:var(--ink2);font-size:13px}
+.usage-extra textarea,.usage-list dd{color:var(--ink);margin:0;font-size:14px}
+.usage-extra textarea:focus{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+.lback .hint{color:var(--ink2);font-size:15px;margin-top:5px}
+.lback .usage{margin-top:8px}
 @media(max-width:520px){
-  .usage-list,.usage-edit label{grid-template-columns:minmax(0,1fr);row-gap:2px}
+  .usage-list,.usage-extra label{grid-template-columns:minmax(0,1fr);row-gap:2px}
   .usage-list dt:not(:first-child){margin-top:8px}
 }
 .udot{cursor:pointer;color:var(--fill2);font-size:16px;line-height:1}
@@ -200,7 +204,8 @@ td.editing-cell{padding:8px 0}
 .story-speaker{display:inline-block;width:0;white-space:nowrap}
 .story .s{font-size:18px;line-height:1.35;letter-spacing:-.01em;cursor:pointer}
 .story .s b{color:var(--accent);font-weight:600}
-.story .m{color:var(--ink2);margin-top:6px;cursor:pointer}
+.story .m{color:var(--ink2);margin-top:6px;cursor:pointer;display:flex;flex-wrap:wrap;gap:2px 12px}
+.story .m span:empty{display:none}
 .story-nav{min-width:44px;min-height:44px;align-self:stretch;display:flex;align-items:center;justify-content:center;gap:7px;color:var(--ink2);border-radius:8px}
 .story-nav:hover,.story-nav:focus-visible{color:var(--ink)}
 .story-nav svg{width:18px;height:18px;flex:none}
@@ -377,7 +382,7 @@ h2{font-size:16px;font-weight:700;margin:26px 0 0;letter-spacing:-.01em}
 #chat .ch .m{color:var(--ink2);font-size:12.5px}
 #chat .ch .ic{margin-left:auto;flex:none}
 #chat .chat-hint{font-size:13px}
-#chat .msgs{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+#chat .msgs{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px;overflow-wrap:anywhere}
 #chat .u{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-radius:14px 14px 4px 14px;padding:7px 12px;max-width:85%;white-space:pre-wrap}
 #chat .a{align-self:flex-start;background:var(--fill);border-radius:14px 14px 14px 4px;padding:8px 12px;max-width:92%;white-space:pre-wrap}
 #chat .sug{display:flex;flex-wrap:wrap;gap:6px}
@@ -414,4 +419,39 @@ h2{font-size:16px;font-weight:700;margin:26px 0 0;letter-spacing:-.01em}
   .btn.wide{display:block}
   .seg:is([data-seg="qn"],[data-seg="ln"]) button{text-box:trim-both cap alphabetic}
   .connection-actions>a,.connection-fields>label,.connection-fields>span{text-box:trim-both ex alphabetic}
+}
+
+/* Inbox */
+.inbox-rule{height:1px;margin:9px 7px;background:var(--hair)}
+#inbox span:first-child{display:flex;align-items:center;gap:7px}
+.inbox-heading h2{margin:0;font-size:22px}
+#inbox-feedback{margin-left:auto;color:var(--ink2);font-size:13px}
+#inbox-rows th:first-child{width:18%}
+#inbox-rows th.meaning{width:24%}
+#inbox-rows th.cat{width:14%}
+#inbox-rows .decision{width:80px;text-align:center;padding-right:0;white-space:nowrap}
+.draft-row{cursor:pointer}
+.draft-phrase{text-align:left;font-weight:600;overflow-wrap:anywhere}
+.draft-row td{padding-block:14px}
+.draft-row .note{white-space:normal}
+#inbox-rows td.exc,#inbox-rows td[lang]{overflow-wrap:anywhere}
+#inbox-rows .editing-cell .form{margin:0}
+#inbox-rows .editing-cell .err{overflow-wrap:anywhere}
+.draft-row td.exc div+div{margin-top:6px}
+.decision button{display:inline-grid;place-items:center;width:31px;height:31px;border-radius:50%;font:600 18px/1 var(--sans)}
+.decision .accept{background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent)}
+.decision .reject{background:var(--fill);color:var(--ink2);font-size:21px}
+.decision .accept:enabled:hover{background:var(--accent);color:var(--paper)}
+.decision .reject:hover{background:var(--bad);color:white}
+.decision button:disabled{opacity:.35;cursor:default}
+@media(max-width:880px){
+  #inbox-rows table,#inbox-rows tbody{display:block}
+  #inbox-rows tr:first-child{display:none}
+  #inbox-rows tr.draft-row{display:grid;grid-template-columns:minmax(0,1fr) auto 78px;align-items:center;gap:6px;padding:10px 5px;border-top:1px solid var(--hair)}
+  #inbox-rows .draft-row td{padding:0;border:0}
+  #inbox-rows td.cat{grid-column:2;grid-row:1}
+  #inbox-rows td.decision{grid-column:3;grid-row:1}
+  #inbox-rows td[lang],#inbox-rows td.exc{grid-column:1/-1}
+  #inbox-rows .editing-cell{display:block;width:100%}
+  #inbox-rows .segrow{overflow:auto}
 }

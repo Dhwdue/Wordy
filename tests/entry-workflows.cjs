@@ -35,7 +35,7 @@ module.exports = async function checkEntryWorkflows(page, file) {
   });
   await page.locator('#bulk').fill('already here\nneeds a retry\nnew expression');
   await page.locator('#bulkgo').click();
-  await page.getByText('1 saved · 2 need you', { exact: true }).waitFor();
+  await page.getByText('1 saved, 2 need review', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Merge', exact: true }).click();
   await page.getByRole('button', { name: 'Fix', exact: true }).click();
   await page.locator('[data-f=phrase]').fill('fixed expression');
@@ -73,7 +73,7 @@ module.exports = async function checkEntryWorkflows(page, file) {
   const sorted = await page.locator('tr.row td.ph').allTextContents();
   assert.deepEqual(sorted, [...sorted].sort((a, b) => b.localeCompare(a)));
   await page.locator('#showex').uncheck();
-  assert.equal(await page.locator('td.exc').first().textContent(), '');
+  assert.equal(await page.locator('#rows .exc:visible, #rows .note:visible').count(), 0);
   await page.locator('#showex').check();
   await page.locator('#review').hover();
   const initial = await page.locator('#review').getAttribute('data-id');

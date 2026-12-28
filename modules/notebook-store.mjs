@@ -1,11 +1,11 @@
 import { notebookDocument } from './notebook.mjs';
 
 // Wordy's file is authoritative; sessionStorage only journals edits awaiting acknowledgement.
-export function createNotebookStore({ request, session, changed = () => {} }) {
+export function createNotebookStore({ request, session, inbox = () => [], changed = () => {} }) {
   const journalKey = 'vocab.pendingWrite';
   const legacyDataKey = 'vocab.pendingSave', legacyRevisionKey = 'vocab.pendingRevision';
   let pending = null, revision = null;
-  let saving = false, replacing = false, conflict = false;
+  let writing = null, replacing = false, conflict = false;
 
   function checkpoint() {
     try {
@@ -27,10 +27,15 @@ export function createNotebookStore({ request, session, changed = () => {} }) {
     return response;
   }
 
-  async function flush() {
-    if (!pending || saving || replacing || conflict) return;
-    saving = true;
+  function flush() {
+    if (writing) return writing;
+    if (!pending || replacing || conflict) return;
+    writing = drain();
     changed();
+    return writing;
+  }
+
+  async function drain() {
     try {
       while (pending) {
         const sent = pending;
@@ -40,7 +45,7 @@ export function createNotebookStore({ request, session, changed = () => {} }) {
         checkpoint();
       }
     } finally {
-      saving = false;
+      writing = null;
       changed();
     }
   }
@@ -49,7 +54,7 @@ export function createNotebookStore({ request, session, changed = () => {} }) {
     get pendingBackup() { return pending; },
     get status() {
       if (conflict) return 'conflict';
-      if (saving || replacing) return 'saving';
+      if (writing || replacing) return 'saving';
       return pending ? 'pending' : 'saved';
     },
     async load() {
@@ -71,19 +76,19 @@ export function createNotebookStore({ request, session, changed = () => {} }) {
       return response.json();
     },
     save(entries, online) {
-      pending = JSON.stringify(notebookDocument(entries));
+      pending = JSON.stringify(notebookDocument(entries, inbox()));
       checkpoint();
-      if (online) return flush();
+      if (online && !writing) return flush();
       changed();
     },
     flush,
     async replace(entries) {
-      if (pending || saving || replacing) throw new Error('Wait for the current changes to finish saving before importing.');
+      if (pending || writing || replacing) throw new Error('Wait for the current changes to finish saving before importing.');
       const priorRevision = revision;
       replacing = true;
       changed();
       try {
-        const response = await write(JSON.stringify(notebookDocument(entries)));
+        const response = await write(JSON.stringify(notebookDocument(entries, inbox())));
         if (response?.status === 412) throw new Error('This notebook changed in another tab. Reload it before importing.');
         if (!response?.ok) throw new Error('Wordy could not save the backup. Reopen the app and try again.');
         if (pending) {

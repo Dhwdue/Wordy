@@ -105,7 +105,7 @@ export function createStudyScreen({ entries, configs, persist, ask, configured, 
   }
   function peek(w, e) {
     killPops(); w.classList.add('open');
-    popup(`<b>${esc(e.phrase)}${spk(e.phrase)}</b>${esc(e.meaning)}<div class="n">${esc(label(e.category))}${e.note ? ' · ' + esc(e.note) : ''}</div>`,
+    popup(`<b>${esc(e.phrase)}${spk(e.phrase)}</b>${esc(e.meaning)}<div class="n">${esc(label(e.category))}${e.note ? '<br>' + esc(e.note) : ''}</div>`,
       w.getBoundingClientRect());
   }
   // the sentence the selection sits in, so the model glosses it in context and the saved example is a real one
@@ -210,7 +210,7 @@ export function createStudyScreen({ entries, configs, persist, ask, configured, 
         if (id === 'ldone' || id === 'ldone2') leave();
         else if (id === 'ltest') { killPops(); void start(false, lesson.words); }
         else if (target.closest('.usage')) {
-          if (button?.dataset.a === 'usage') void loadUsage(button, lesson.words[lesson.ci], ask, { previews: lesson.usage });
+          if (button?.dataset.a === 'usage') void loadUsage(button, lesson.words[lesson.ci], ask, { previews: lesson.usage, render });
         } else if (id === 'lprev' || id === 'lnextc') { speech.stop(); lesson.stepCard(id === 'lprev' ? -1 : 1); render(); }
         else if (id === 'lshow' || target.closest('.lcard')) { lesson.reveal(); render(); }
         else if (lesson.phase === 'story') {

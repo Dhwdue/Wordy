@@ -34,7 +34,7 @@ class BrowserAssets:
         data = (self.root / filename).read_bytes()
         if filename.endswith('.md'):
             lang = 'zh-CN' if 'zh-CN' in filename else 'en'
-            title = 'Wordy · 连接 AI' if lang == 'zh-CN' else 'Wordy · AI setup'
+            title = 'Wordy 连接 AI' if lang == 'zh-CN' else 'Wordy AI setup'
             header = (f'<!doctype html><html lang="{lang}"><meta charset="utf-8"><title>{title}</title>'
                       '<meta name="viewport" content="width=device-width, initial-scale=1">'
                       '<link rel="stylesheet" href="/styles.css"><main class="setup-guide">')

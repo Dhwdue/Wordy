@@ -2,38 +2,59 @@
 
 [English](README.md) · 简体中文
 
-一本用来记英语俚语和日常表达的个人生词本。
+Wordy 是一本 Mac 上的英语生词本。遇到想记的表达，可以把中文意思和当时听到的那句话一起存下来。生词本保存在本机。
 
-你可以把词、中文意思和当时听到的那句话记在一起。下次翻开时，顶部的卡片会带你重温以前存过的词。
+[下载 Wordy（Apple 芯片版）](https://github.com/Dhwdue/Wordy/releases/latest/download/Wordy-macOS-arm64.dmg) · [所有版本](https://github.com/Dhwdue/Wordy/releases)
 
-![Wordy 生词本里保存了两个词，顶部卡片正在轮播例句](docs/images/notebook.png)
+![Wordy 生词本中的五个示例短语、中文释义、用法和例句](docs/images/notebook.png)
 
-## 第一次打开
+## 安装
 
-从 [Releases](https://github.com/Dhwdue/Wordy/releases) 下载 **Wordy-macOS-arm64.dmg**。打开安装映像，把 **Wordy** 拖进“应用程序”，再从“应用程序”打开。如果下载的是 ZIP，解压后也可以把 Wordy 拖进“应用程序”。词条保存在这台 Mac 上。这个版本适用于搭载 Apple 芯片的 Mac。
+打开 DMG，把 **Wordy** 拖到“应用程序”，再从那里打开。如果是升级，先按 **⌘Q** 退出 Wordy，再替换旧版。原有生词和设置都会保留。
 
 如果 macOS 提示无法验证 Wordy，先点“完成”。确认安装包来自本仓库并愿意信任它后，打开 **系统设置 → 隐私与安全性**，在“安全性”下为 Wordy 选择“仍要打开”。[Apple 的首次打开说明](https://support.apple.com/zh-cn/102445)
 
-想先试试看，点 **Use starter words**，从 *finicky*（挑剔的）和 *wiggle room*（回旋余地）开始。想自己记，选 **Start empty**。点 **Choose a backup** 可以导入以前的生词和学习记录。
+点 **Use starter words** 可以试用五个短语：*conk out*、*hash out*、*get wind of*、*a tall order* 和 *peter out*。也可以从空白生词本开始，或导入备份。
+
+## 0.3.2 新功能
+
+### 菜单栏速记
+
+Wordy 运行时，按 **⌥⇧W** 或点菜单栏的书本图标，输入 `fall through, Our plans fell through.`，按回车就能存进收件箱。也可以只输短语。
+
+<img src="docs/images/quick-add.png" width="345" alt="从菜单栏保存短语和例句">
+
+连上 AI 后，Wordy 会在后台查词。图标旁出现实心圆点时，点 **Review Inbox** 就能查看结果。
+
+点开一行可以修改词条。点 **✓** 收进生词本，点 **×** 删除草稿，误删后可以点 **Undo** 撤销。确认收录后，词条才会出现在 Learn 和 Quiz 里。
+
+![收件箱里的例句、分类、确认和删除按钮](docs/images/inbox.png)
+
+### 用法提示
+
+电脑 *conk out* 是突然罢工，人 *conk out* 则常指累得睡着了。中文释义下方多了一行用法提示，帮你区分这些意思。连上 AI 后，还可以在编辑时点 **Explain** 查看详细解释。
+
+## 离线练习
+
+点 **Learn** 看词卡，先回想一下，再点 **Show meaning** 看答案。**Quiz** 会让你重做答错的题。
+
+![conk out 词卡上的中文释义、用法提示和例句](docs/images/flashcard.png)
+
+## 连接 AI
+
+选 **OpenAI → Codex sign-in**，点 **Connect**。也可以用 API 密钥或本地模型。[连接指南](docs/ai-setup.zh-CN.md)
+
+查词时，Wordy 会将短语和你填写的原句发送给所选的 AI 服务商，同时附上已保存的短语以检查重复。想调整提示词，可以打开 **Settings → AI prompts**。
+
+## 备份
+
+点 **Settings → Backup JSON** 保存生词、学习记录和偏好设置。换 Mac 后，第一次打开 Wordy 时点 **Choose a backup** 导入。API 密钥需要重新输入。
+
+<details>
+<summary>从浏览器版迁移</summary>
 
 从浏览器版升级的话，先在旧版里点 **Settings → Backup JSON** 保存备份，再点 **Quit**。新版会打开现有的生词本。要带上之前的设置和自定义提示词，可以在新版里用 **Settings → Import backup** 导入刚才的备份。用过 API 密钥的话，需要在新版里重新输入。
 
-## 记下来，再练一遍
-
-在顶部输入单词或短语，点 **Add**，写下中文意思。如果还记得当时听到的那句话，也可以一起存下来。
-
-点 **Learn** 看词卡，先回想一下，再点 **Show meaning** 揭晓释义。想测测自己，点 **Quiz**。这两种练习都能离线使用。每组可以轮播 1 到 5 个词。要调整数量，可以去 **Settings → Words per card set** 改个数字。
-
-![展开后的 finicky 词卡，显示中文释义和英文例句](docs/images/flashcard.png)
-
-## 想让 AI 帮个忙？
-
-选好生词本后，Wordy 会带你连接 AI。如果你有 ChatGPT 账号，选 **OpenAI → Codex sign-in**，然后点 **Connect**，Wordy 默认使用 6.1 Terra（中等推理强度）。如果 Codex 不支持这个模型，Wordy 会自动用 Automatic 重试。看到 **Connected** 就可以打开生词本了。也可以使用 API 密钥或本地模型。[AI 连接指南](docs/ai-setup.zh-CN.md)
-
-想改释义、例句或故事的写法，打开 **Settings → AI prompts**，编辑后点 **Save prompt**。
-
-使用 AI 时，Wordy 会把这次提问需要的文字发给你选的服务商。用 AI 添加新词时，也会附上已保存的词条名称，用来检查重复。
-
-想留个备份或换一台 Mac，点 **Settings → Backup JSON**。在另一台 Mac 上打开 Wordy，选择刚才保存的备份就行。
+</details>
 
 [从源码构建 Wordy](docs/development.md) · [MIT 许可证](LICENSE)

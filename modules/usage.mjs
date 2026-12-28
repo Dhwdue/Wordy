@@ -1,64 +1,65 @@
 import { esc } from './ui.mjs';
-import { normalizeUsage, usageFields } from './notebook.mjs';
+import { meaningLines, usageFields } from './notebook.mjs';
 import { parseUsage } from './prompts.mjs';
 
-function usageBody(notes, editable, configured) {
-  const rows = Object.entries(notes || {}).map(([key, text]) =>
-    `<dt>${usageFields[key]}</dt><dd data-usage="${key}">${esc(text)}</dd>`).join('');
-  const explain = !rows && configured ? '<button type="button" class="btn q" data-a="usage">Explain usage</button>' : '';
-  const edit = editable ? `<button type="button" class="btn t" data-a="edit-usage">${rows ? 'Edit usage' : 'Add notes'}</button>` : '';
-  return `${rows ? `<dl class="usage-list">${rows}</dl>` : ''}
-    ${explain || edit ? `<div class="usage-actions">${explain}${edit}</div>` : ''}`;
+export function meaningEditor(entry, configured) {
+  const { primary, usage } = meaningLines(entry);
+  const { equivalent, tone, ...extra } = usage || {};
+  const field = (key, text, label, source = 'usage') =>
+    `<textarea rows="1" data-${source}="${key}" aria-label="${label}" placeholder="${label}">${esc(text)}</textarea>`;
+  const explain = configured && !tone ? '<button class="btn t" type="button" data-a="usage">Explain</button>' : '';
+  const fields = `<div class="meaning-fields" role="group" aria-label="Meaning" lang="zh-CN">
+    ${equivalent ? field('equivalent', primary, 'Natural Chinese') : field('meaning', primary, 'Meaning', 'f')}
+    <div class="hint-row">${tone ? field('tone', tone, 'Usage hint') : field('note', entry.note, 'Usage hint', 'f')}${explain}</div>
+  </div>`;
+  // Keep the original definition and any personal note editable alongside richer translations.
+  const extras = [
+    equivalent && `<label>Definition${field('meaning', entry.meaning, 'Definition', 'f')}</label>`,
+    tone && entry.note && `<label>Note${field('note', entry.note, 'Note', 'f')}</label>`,
+    ...Object.entries(extra).map(([key, value]) => `<label>${usageFields[key]}${field(key, value, usageFields[key])}</label>`),
+  ].filter(Boolean).join('');
+  return { fields, extras };
 }
 
-export function usageHTML(entry, { editable = false, configured = false, preview } = {}) {
-  // Only project recognized notes here. Older JSON backups can have unrelated extra fields.
-  const notes = normalizeUsage(entry.usage) || preview;
-  if (!notes && !editable && !configured) return '';
-  return `<details class="usage"><summary>Usage</summary>
-    <div class="usage-body" aria-live="polite">${usageBody(notes, editable, configured)}</div></details>`;
+export function learnMeaning(entry, configured, preview) {
+  const { primary, secondary, usage } = meaningLines(preview ? { ...entry, usage: { ...preview, ...entry.usage } } : entry);
+  const { equivalent, tone, ...extra } = usage || {};
+  const context = Object.entries(extra).map(([key, text]) =>
+    `<dt>${usageFields[key]}</dt><dd>${esc(text)}</dd>`).join('');
+  return `<div class="m">${esc(primary)}</div>
+    ${secondary ? `<div class="hint">${esc(secondary)}</div>` : ''}
+    ${tone && entry.note && entry.note !== tone ? `<div class="x">${esc(entry.note)}</div>` : ''}
+    ${context ? `<dl class="usage-list">${context}</dl>` : ''}
+    ${configured && !tone && !preview ? '<div class="usage"><button type="button" class="btn t" data-a="usage">Explain</button></div>' : ''}`;
 }
 
-export function editUsage(button) {
-  const body = button.closest('.usage-body');
-  const rows = Object.entries(usageFields).map(([key, label]) => {
-    const text = body.querySelector(`[data-usage="${key}"]`)?.textContent;
-    return `<label>${label}<textarea class="field" rows="1" data-usage="${key}">${esc(text)}</textarea></label>`;
-  });
-  body.dataset.edited = 'true';
-  body.innerHTML = `<div class="usage-edit">${rows.join('')}</div>`;
-  body.querySelector('textarea').focus();
-}
-
-export function editedUsage(form) {
-  const notes = {};
-  for (const el of form.querySelectorAll('.usage-body[data-edited] [data-usage]')) {
-    const text = (el.value ?? el.textContent).trim();
-    if (text) notes[el.dataset.usage] = text;
-  }
-  return notes;
-}
-
-export async function loadUsage(button, entry, ask, { previews, stillEditing }) {
-  const body = button.closest('.usage-body');
-  const editable = !!stillEditing;
+export async function loadUsage(button, entry, ask, { previews, render, stillEditing }) {
+  const root = button.closest('.form, .usage');
   button.disabled = true;
   button.textContent = 'Explaining…';
-  body.querySelector('.usage-error')?.remove();
+  root.querySelector('.usage-error')?.remove();
   try {
     const notes = parseUsage(await ask('usage', entry));
     if (!button.isConnected) return;
-    if (editable) {
+    if (stillEditing) {
       if (!stillEditing()) throw new Error('The entry changed. Try again with your edits.');
-      body.dataset.edited = 'true';
+      const usage = { ...notes, ...entry.usage };
+      const draft = { ...entry, usage };
+      if (!entry.meaning && usage.equivalent) {
+        draft.meaning = usage.equivalent;
+        delete usage.equivalent;
+      }
+      const { fields, extras } = meaningEditor(draft, false);
+      root.querySelector('.meaning-fields').outerHTML = fields;
+      root.querySelector('.usage-extra').innerHTML = extras;
     } else {
       previews.set(entry.id, notes);
+      render();
     }
-    body.innerHTML = usageBody(notes, editable, false);
   } catch (error) {
     if (!button.isConnected) return;
     button.disabled = false;
     button.textContent = 'Try again';
-    body.insertAdjacentHTML('beforeend', `<div class="usage-error err" role="alert">${esc(error.message)}</div>`);
+    root.insertAdjacentHTML('beforeend', `<div class="usage-error err" role="alert">${esc(error.message)}</div>`);
   }
 }

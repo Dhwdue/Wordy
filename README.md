@@ -2,36 +2,59 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Ever look up a word, then look it up again a week later? Wordy keeps the word, its Chinese meaning, and the sentence where you found it. Open your notebook and a few old favorites come around for another look.
+Wordy is a Mac notebook for English phrases. Save a phrase with its Chinese meaning and the sentence you heard it in. Your notebook lives on your Mac.
 
-![The Wordy notebook with two saved phrases and a review card](docs/images/notebook.png)
+[Download Wordy for Apple silicon](https://github.com/Dhwdue/Wordy/releases/latest/download/Wordy-macOS-arm64.dmg) · [All releases](https://github.com/Dhwdue/Wordy/releases)
 
-## Open Wordy
+![Wordy showing five starter phrases with Chinese meanings, usage notes and examples](docs/images/notebook.png)
 
-Download **Wordy-macOS-arm64.dmg** from [Releases](https://github.com/Dhwdue/Wordy/releases). Open it, drag **Wordy** onto **Applications**, then open Wordy from Applications. If your release offers a ZIP, unzip it and move Wordy to Applications. Wordy saves your words on your Mac. The download is for Macs with Apple silicon.
+## Install
+
+Open the DMG, drag **Wordy** to **Applications**, then open it from there. If you’re updating, quit Wordy first with **⌘Q** and replace the old app. Your notebook and settings stay in place.
 
 If macOS says it couldn’t verify Wordy, select **Done**. If you trust the copy you downloaded from this repository, open **System Settings → Privacy & Security**, scroll to **Security**, and choose **Open Anyway** for Wordy. [Apple’s first-launch instructions](https://support.apple.com/en-us/102445)
 
-Click **Use starter words** to try *finicky* and *wiggle room*, or **Start empty** to add your own. **Choose a backup** brings over your words and study history.
+Choose **Use starter words** to try *conk out*, *hash out*, *get wind of*, *a tall order*, and *peter out*. You can also start empty or open a backup.
 
-Upgrading from the browser version? Save a copy with **Settings → Backup JSON**, then click **Quit** in the old Wordy before opening the new app. Wordy opens your existing notebook. To bring over settings and saved prompts, use **Settings → Import backup** with the copy you just saved. Enter any API keys again in the new app.
+## New in 0.3.2
 
-## Keep a word. Try it out.
+### Quick Add
 
-Type the word or phrase at the top, click **Add**, and enter its meaning. If you remember the sentence where you heard it, save that too.
+While Wordy is running, press **⌥⇧W** or click the book in the menu bar. Type `fall through, Our plans fell through.` and press Return. The sentence is optional.
 
-**Learn** shows you a word and lets you reveal its meaning when you’re ready. **Quiz** tests you on your words. Both work offline. To choose between one and five words per rotation, open **Settings → Words per card set**.
+<img src="docs/images/quick-add.png" width="345" alt="Wordy’s Save for later popover with a phrase and sentence">
 
-![A flashcard for finicky with its Chinese meaning and example sentence](docs/images/flashcard.png)
+Wordy saves the draft right away. If you’ve connected AI, it looks up the phrase in the background. A solid dot means you have a draft to review. Choose **Review Inbox** to see the results.
 
-## Connect your AI account
+Click a row to edit it. **✓** adds it to your notebook. **×** rejects it, with **Undo** if you change your mind. Only approved words appear in Learn and Quiz.
 
-After you choose a notebook, Wordy offers to connect AI. If you have ChatGPT, choose **OpenAI → Codex sign-in**, then click **Connect**. Wordy uses 6.1 Terra with medium reasoning by default. If Codex rejects that model, Wordy retries using Automatic. Once you see **Connected**, open your notebook. You can also use an API key or a local model. [AI setup guide](docs/ai-setup.md)
+![Inbox with examples, categories, and approve and reject buttons](docs/images/inbox.png)
 
-To change how Wordy writes a definition, example, or story, open **Settings → AI prompts**, edit the instructions, and click **Save prompt**.
+### Usage notes
 
-AI features send the words they need to the provider you choose. When you add a word with AI, Wordy also sends your list of phrases to check for duplicates.
+*Conk out* can mean a machine stopped working or someone fell asleep. The short line below the Chinese meaning helps you tell which sense fits. With AI connected, click **Explain** in the editor for more detail.
 
-To keep a spare copy or move to another Mac, use **Settings → Backup JSON**. Open Wordy on the other Mac and choose that backup.
+## Study offline
+
+In **Learn**, try to recall the meaning before you click **Show meaning**. **Quiz** brings back words you miss.
+
+![The conk out flashcard with its meaning, usage note and example](docs/images/flashcard.png)
+
+## AI setup
+
+Choose **OpenAI → Codex sign-in** and click **Connect**, or use an API key or a local model. [Setup guide](docs/ai-setup.md)
+
+AI lookups send the phrase and any sentence you include to your chosen provider. Wordy includes your saved phrases to check for duplicates. You can edit the prompts in **Settings → AI prompts**.
+
+## Backups
+
+Use **Settings → Backup JSON** to save your words, study history and preferences. To move to another Mac, choose **Choose a backup** on first launch. Enter your API keys again on the new Mac.
+
+<details>
+<summary>Moving from the browser version</summary>
+
+Save a copy with **Settings → Backup JSON**, then click **Quit** in the old Wordy before opening the new app. Wordy opens your existing notebook. To bring over settings and saved prompts, use **Settings → Import backup** with the copy you just saved. Enter any API keys again in the new app.
+
+</details>
 
 [Building Wordy from source](docs/development.md) · [MIT License](LICENSE)

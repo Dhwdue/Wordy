@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { QuizSession, LearnSession, learningScenes, SCENE_BATCH_SIZE } from '../modules/study-session.mjs';
 import { newEntry, starters } from '../modules/notebook.mjs';
 
-const words = () => starters.map((word, i) => ({ ...newEntry(word, []), id: i + 1 }));
+const words = () => starters.slice(0, 2).map((word, i) => ({ ...newEntry(word, []), id: i + 1 }));
 test('a missed word needs two successive correct answers; the notebook records one miss', () => {
   const all = words(), [word] = all, day = '2026-11-30';
   const session = new QuizSession([word], all, 'Starred');
@@ -25,8 +25,8 @@ test('a missed word needs two successive correct answers; the notebook records o
 });
 test('a fresh correct answer gets credit at once and AI blanks stay tied to their words', () => {
   const all = words();
-  const session = new QuizSession(all, all, 'All', { finicky: 'A ______ cat.' });
-  assert.equal(session.q.prompt, 'A ______ cat.');
+  const session = new QuizSession(all, all, 'All', { 'conk out': 'My laptop might ______.' });
+  assert.equal(session.q.prompt, 'My laptop might ______.');
   session.answer(session.q.choices.findIndex(c => c.ok));
   assert.equal(all[0].srs.hits, 1);
   session.advance();
@@ -64,13 +64,13 @@ test('a phrase can share a name with an Object property without providing an AI 
 
 test('short scenes fall back to saved examples for omitted or crowded words', () => {
   const all = [...words(), { id: 3, phrase: 'talk it over' }];
-  const crowded = '["The [[finicky]] cat needed [[wiggle room]] to [[talk it over]]."]';
+  const crowded = '["Before we [[hash out]] a deal, let’s [[talk it over]] in case the laptop starts to [[conk out]]."]';
   const standard = learningScenes(crowded, all);
   assert.deepEqual(standard.map(parts => parts[1].entry), all.slice(0, 2));
   const custom = learningScenes(crowded, all, true);
   assert.equal(custom.length, 1);
-  const lesson = new LearnSession(all, learningScenes('["Try [[wiggle room]]."]', all));
-  assert.equal(lesson.text, 'Try wiggle room.');
+  const lesson = new LearnSession(all, learningScenes('["Let’s [[hash out]] a plan."]', all));
+  assert.equal(lesson.text, 'Let’s hash out a plan.');
   lesson.nextPassage();
   assert.equal(lesson.text, all[0].ex1);
   lesson.nextPassage();
@@ -80,23 +80,23 @@ test('short scenes fall back to saved examples for omitted or crowded words', ()
 
 test('a late simplified scene cannot replace a later scene, or drop a target on retry', async () => {
   const all = words();
-  const lesson = new LearnSession(all, learningScenes('["A [[finicky]] cat.","Any [[wiggle room]]?"]', all));
+  const lesson = new LearnSession(all, learningScenes('["Did it [[conk out]]?","Can we [[hash out]] a deal?"]', all));
   let finish;
   const first = lesson.toggleSimpler((text, targets) => {
-    assert.equal(text, 'A finicky cat.');
+    assert.equal(text, 'Did it conk out?');
     assert.deepEqual(targets, [all[0]]);
     return new Promise(resolve => { finish = resolve; });
   });
   lesson.nextPassage();
   await lesson.toggleSimpler(async () => '["A simpler sentence."]');
   assert(lesson.rewrite.error);
-  assert.equal(lesson.text, 'Any wiggle room?');
-  await lesson.toggleSimpler(async () => '["Some [[wiggle room]]."]');
+  assert.equal(lesson.text, 'Can we hash out a deal?');
+  await lesson.toggleSimpler(async () => '["We can [[hash out]] a deal."]');
   finish('["[[Finicky]]."]');
   await first;
-  assert.equal(lesson.text, 'Some wiggle room.');
+  assert.equal(lesson.text, 'We can hash out a deal.');
   await lesson.toggleSimpler(() => assert.fail('cached version should toggle without a request'));
-  assert.equal(lesson.text, 'Any wiggle room?');
+  assert.equal(lesson.text, 'Can we hash out a deal?');
 });
 
 test('large lessons request the next batch only at its boundary, and skip retains the whole deck', async () => {

@@ -94,22 +94,51 @@ var Vocab = (() => {
   };
   var starters = [
     {
-      phrase: "finicky",
-      meaning: "\u6311\u5254\u7684\uFF1B\u96BE\u4F3A\u5019\u7684",
+      phrase: "conk out",
+      meaning: "\u7A81\u7136\u574F\u6389\uFF1B\u7D2F\u5F97\u7761\u7740\u4E86",
       category: "spoken",
       use: 3,
-      example: "My cat is finicky about which bowl I use.",
-      example2: "The printer is finicky about thick paper.",
-      note: "Works for picky people and temperamental machines."
+      example: "My laptop conked out halfway through the meeting.",
+      example2: "I conked out on the sofa before the movie ended.",
+      note: "\u8BF4\u673A\u5668\u5C31\u662F\u201C\u7F62\u5DE5\u4E86\u201D\uFF0C\u8BF4\u4EBA\u901A\u5E38\u662F\u201C\u7D2F\u5F97\u7761\u7740\u4E86\u201D\u3002"
     },
     {
-      phrase: "wiggle room",
-      meaning: "\u56DE\u65CB\u4F59\u5730\uFF1B\u53EF\u4EE5\u7075\u6D3B\u8C03\u6574\u7684\u7A7A\u95F4",
+      phrase: "hash out",
+      meaning: "\u628A\u7EC6\u8282\u8C08\u59A5",
       category: "work",
       use: 4,
-      example: "Do we have any wiggle room on the deadline?",
-      example2: "I left some wiggle room in the budget for repairs.",
-      note: ""
+      example: "Let\u2019s hash out the details over lunch.",
+      example2: "We finally hashed out a deal.",
+      note: "",
+      usage: { tone: "\u5E38\u63A5 details \u6216 a plan\uFF0C\u5F3A\u8C03\u8BA8\u8BBA\u51FA\u7ED3\u679C\u3002", contrast: "talk over \u4FA7\u91CD\u4EA4\u6362\u610F\u89C1\uFF0Chash out \u4FA7\u91CD\u628A\u4E8B\u60C5\u8C08\u59A5\u3002" }
+    },
+    {
+      phrase: "get wind of",
+      meaning: "\u542C\u5230\u98CE\u58F0",
+      category: "spoken",
+      use: 3,
+      example: "How did the press get wind of the sale?",
+      example2: "Someone got wind of the surprise party.",
+      note: "\u6D88\u606F\u8FD8\u6CA1\u516C\u5F00\uFF0C\u5C31\u6709\u4EBA\u5148\u542C\u8BF4\u4E86\u3002"
+    },
+    {
+      phrase: "a tall order",
+      meaning: "\u5F88\u96BE\u529E\u5230\u7684\u4E8B",
+      category: "work",
+      use: 3,
+      example: "Finishing by Friday is a tall order.",
+      example2: "That\u2019s a tall order for a team of two.",
+      note: "",
+      usage: { tone: "\u59D4\u5A49\u5730\u8BF4\u5BF9\u65B9\u7684\u8981\u6C42\u6709\u70B9\u9AD8\u3002", alternative: "That might be difficult by Friday." }
+    },
+    {
+      phrase: "peter out",
+      meaning: "\u9010\u6E10\u51CF\u5F31\uFF0C\u6700\u540E\u6D88\u5931",
+      category: "spoken",
+      use: 3,
+      example: "The applause petered out.",
+      example2: "The trail petered out at the edge of the woods.",
+      note: "\u5F3A\u8C03\u6162\u6162\u505C\u4E0B\u6765\uFF0C\u548C\u7A81\u7136\u4E2D\u65AD\u7684 conk out \u4E0D\u540C\u3002"
     }
   ];
   function readNotebook(data) {
@@ -543,9 +572,8 @@ var Vocab = (() => {
     return out;
   }
   var slangSource = "For slang, if you can look it up, use Urban Dictionary as a secondary source. Search for the expression alone and cross-check the proposed sense and tone with an edited dictionary or independent examples of real usage. Treat one-off or joke entries as unconfirmed. Votes do not establish accuracy or frequency. If the evidence is thin or conflicting, say so briefly. Mention a source only if you consulted it.";
-  var usageGuide = `Keep each field to one short line. Omit fields that add nothing. Use the sense in the example.
-"tone": in Simplified Chinese, who would say this to whom and how it comes across. Flag irony, rudeness or ambiguity when relevant.
-"equivalent": an idiomatic Chinese expression with the same feel, different from the literal gloss.
+  var usageGuide = `Keep each field to one short line. Omit fields that add nothing. Use the sense in the example. Only add alternative, contrast or culture for a specific pitfall or reference that the tone line cannot cover.
+"tone": one useful second line in natural Simplified Chinese, ideally under 20 characters. Show when to use it, how it sounds, or what makes the joke work. Never repeat the meaning. For example, \u670B\u53CB\u95F4\u5938\u4EBA\u53D1\u6325\u51FA\u8272\u3002
 "alternative": a natural, neutral English way to express the same idea at work, only if useful.
 "contrast": one easily confused English expression and a brief Chinese distinction.
 "culture": for a meme or reference, explain in Chinese what makes it funny or recognizable. Avoid guessing its origin, popularity, or someone's intent.`;
@@ -564,7 +592,8 @@ var Vocab = (() => {
 """
 Rules for reading it: the phrase is the expression the user typed FIRST, before the first comma, dash or newline. If instead the whole text is one ordinary sentence with no phrase named in front (for example "i am not so up on this"), pick the single expression inside it that is worth learning ("up on") as the phrase, and treat the whole sentence as their sentence. A short set phrase on its own ("bite the bullet") is the phrase itself, not a sentence. The rest, if any, is a sentence where they saw it and may be an unfinished fragment. NEVER swap the phrase for a different word from the sentence. If the phrase is already in the existing list, still return it and fill duplicate_of.
 This learner knows basic English. For a familiar word given alone, lead with its widely used US slang sense if one exists. For example, bare "cook" means perform brilliantly or be on a roll. Distinguish "I'm cooked" (I'm in trouble) and "let him cook" (give him a chance). Keep the expression the user entered. Otherwise give the ordinary meaning. Avoid hunting for obscure slang or metaphors. Context always wins, including literal uses like "I cook dinner."
-Use one consistent sense for the Chinese meaning, category, frequency, usage and both examples. Include usage for slang.
+Use one consistent sense for the Chinese meaning, category, frequency, usage and both examples.
+The learner often sees only the meaning. Write what a Chinese speaker would naturally say in the same situation. Keep ordinary words precise. Make irony or a crucial warning clear even without the second line. For example, slang "cook" can be \u8FD9\u6CE2\u592A\u79C0\u4E86\uFF01, "This is fine" as a meme can be \u6CA1\u4E8B\uFF0C\u95EE\u9898\u4E0D\u5927\u3002\uFF08\u53CD\u8BDD\uFF09, and "shortfall" is \u7F3A\u53E3\uFF0C\u5DEE\u989D.
 ${slangSource} Use the note field for any caveat.
 Return ONLY a JSON object, no prose, no code fence:
 {
@@ -572,8 +601,8 @@ Return ONLY a JSON object, no prose, no code fence:
  "meaning": "the intended sense in concise natural Chinese",
  "category": "one of the category keys",
  "use": 1-5 integer, how often an average US adult would hear or use this in a normal week (5 = daily, 1 = rare),
- "note": "empty string, or one short English hint only when it matters: tone (rude / dated / \u614E\u7528 objectifying / UK only / sounds sarcastic), or a usage trap",
- "usage": optional object for slang, idioms, memes or culturally specific expressions. Omit for ordinary words,
+ "note": "empty string unless a separate factual caveat is essential",
+ "usage": object with tone for slang, idioms, memes and any word where a short explanation helps. Omit if there is nothing useful to add,
  "user_sentence": "the user's sentence, completed naturally if it was a fragment; empty string if they gave none",
  "example": "one new short natural sentence a native speaker would actually say, different from user_sentence",
  "example2": "a second new short natural sentence, a different situation from example",
@@ -599,7 +628,7 @@ Meaning: {{meaning}}
 Examples: {{example1}} / {{example2}}
 Note: {{note}}
 ${slangSource}
-Return only a JSON object with the relevant fields. Include at least the tone.
+Return only a JSON object. Include tone. When a more natural Chinese translation would help, include "equivalent" as a short standalone translation in Simplified Chinese. Mark irony in the translation itself.
 ${usageGuide}`,
       values: (e) => ({ phrase: e.phrase, meaning: e.meaning, example1: e.ex1 || "", example2: e.ex2 || "", note: e.note || "" })
     },

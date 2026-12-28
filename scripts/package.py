@@ -97,12 +97,12 @@ def main():
         launcher = app / 'Contents/MacOS/Wordy'
         worker = launcher.with_name('wordy-worker')
         launcher.rename(worker)
-        subprocess.run(['clang', '-Os', '-mmacosx-version-min=11.0', '-fobjc-arc', '-framework', 'Cocoa', '-framework', 'WebKit',
+        subprocess.run(['clang', '-Os', '-mmacosx-version-min=11.0', '-fobjc-arc', '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'Carbon',
                         str(ROOT / 'scripts/launcher.m'), '-o', str(launcher)], check=True)
         info = app / 'Contents/Info.plist'
         with info.open('rb') as f:
             metadata = plistlib.load(f)
-        metadata.update(CFBundleShortVersionString='0.3.1', CFBundleVersion='10', LSMinimumSystemVersion='11.0',
+        metadata.update(CFBundleShortVersionString='0.3.2', CFBundleVersion='11', LSMinimumSystemVersion='11.0',
                         CFBundleDisplayName='Wordy Preview' if preview else 'Wordy',
                         LSMultipleInstancesProhibited=True,
                         NSAppTransportSecurity={'NSAllowsArbitraryLoads': True})

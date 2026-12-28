@@ -1,5 +1,5 @@
 <h1>Connect AI to Wordy</h1>
-<p>English · <a href="ai-setup.zh-CN.md">简体中文</a></p>
+<p>English &ensp; <a href="ai-setup.zh-CN.md">简体中文</a></p>
 
 <p>For definitions, new examples, and stories, connect an account once. Wordy offers this after you choose your first notebook. To come back later, click the connection line in the sidebar or open <strong>Settings → AI provider</strong>.</p>
 
@@ -16,7 +16,7 @@
 <h2>I have an OpenAI or Anthropic API key</h2>
 <ol>
 <li>Choose <strong>OpenAI → API key</strong> or <strong>Anthropic</strong>. Use a key from that provider’s developer account. API requests, including the connection test, use its billing and limits.</li>
-<li>Paste the key. Wordy fills in a model for you. If your account uses a different model, enter its model ID instead. <a href="https://platform.openai.com/api-keys">OpenAI keys</a> · <a href="https://platform.claude.com/settings/keys">Anthropic keys</a>.</li>
+<li>Paste the key. Wordy fills in a model for you. If your account uses a different model, enter its model ID instead. <a href="https://platform.openai.com/api-keys">OpenAI keys</a> &ensp; <a href="https://platform.claude.com/settings/keys">Anthropic keys</a>.</li>
 <li>Click <strong>Connect</strong>. If the test fails, check the key, available credit, and model access for that account. Your key stays in this browser profile and is sent to the selected provider with each request.</li>
 </ol>
 

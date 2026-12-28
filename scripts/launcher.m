@@ -1,10 +1,50 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #include <signal.h>
+#import <Carbon/Carbon.h>
+
+// Keep long sentences clear of the inline send button.
+@interface CaptureCell : NSTextFieldCell
+@end
+@implementation CaptureCell
+- (NSRect)drawingRectForBounds:(NSRect)bounds {
+    NSRect rect = [super drawingRectForBounds:bounds];
+    rect.size.width -= 32;
+    rect.origin.y += 8;
+    rect.size.height -= 8;
+    return rect;
+}
+@end
+
+// Full-width menu rows keep the capture field focused while the pointer moves.
+@interface QuickAction : NSButton
+@property BOOL hovering;
+@end
+
+@implementation QuickAction
+- (void)drawRect:(NSRect)dirtyRect {
+    if (self.hovering || self.highlighted) {
+        [NSColor.controlAccentColor setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:6 yRadius:6] fill];
+    }
+    NSColor *ink = self.hovering || self.highlighted ? NSColor.selectedMenuItemTextColor : NSColor.labelColor;
+    NSDictionary *attributes = @{ NSFontAttributeName: self.font, NSForegroundColorAttributeName: ink };
+    CGFloat y = floor((NSHeight(self.bounds) - [self.title sizeWithAttributes:attributes].height) / 2);
+    [self.title drawAtPoint:NSMakePoint(10, y) withAttributes:attributes];
+}
+@end
 
 typedef void (^Reply)(id, NSString *);
 
-@interface Wordy : NSObject <NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply, NSURLSessionTaskDelegate>
+@interface Wordy : NSObject <NSTextFieldDelegate, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply, NSURLSessionTaskDelegate>
+@property NSStatusItem *statusItem;
+@property NSPopover *quick;
+@property NSTextField *quickField;
+@property NSButton *submit;
+@property NSButton *inboxButton;
+@property EventHotKeyRef quickKey;
+@property NSRunningApplication *previousApp;
+- (void)toggleQuick:(id)sender;
 @property NSWindow *window;
 @property WKWebView *web;
 @property NSWindow *guide;
@@ -72,6 +112,7 @@ typedef void (^Reply)(id, NSString *);
                 injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
         }
     }
+    if (@available(macOS 14.0, *)) config.preferences.inactiveSchedulingPolicy = WKInactiveSchedulingPolicyNone;
     self.web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
     self.web.UIDelegate = self;
     self.web.navigationDelegate = self;
@@ -87,6 +128,7 @@ typedef void (^Reply)(id, NSString *);
     self.window.releasedWhenClosed = NO;
     self.window.frameAutosaveName = @"WordyNotebook";
     if (![self.window setFrameUsingName:@"WordyNotebook"]) [self.window center];
+    [self installQuickAdd];
     [self.web loadFileURL:self.entry allowingReadAccessToURL:self.root];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
@@ -126,7 +168,10 @@ typedef void (^Reply)(id, NSString *);
     }
     NSDictionary *request = message.body;
     NSString *operation = request[@"operation"];
-    if ([operation isEqual:@"service"]) {
+    if ([operation isEqual:@"inbox"]) {
+        [self updateInbox:[request[@"count"] integerValue] pending:[request[@"pending"] integerValue] failed:[request[@"failed"] integerValue]];
+        reply(@YES, nil);
+    } else if ([operation isEqual:@"service"]) {
         if (!self.helper.running) { reply(nil, @"Wordy’s notebook process closed."); return; }
         NSMutableDictionary *envelope = [request mutableCopy];
         NSNumber *identifier = @(++self.nextID);
@@ -232,6 +277,7 @@ typedef void (^Reply)(id, NSString *);
 
 - (void)webView:(WKWebView *)webView runJavaScriptConfirmPanelWithMessage:(NSString *)message
   initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))completion {
+    if (!self.window.visible) [self.window makeKeyAndOrderFront:nil];
     NSAlert *alert = [NSAlert new];
     alert.messageText = message;
     BOOL deleting = [message hasPrefix:@"Delete “"];
@@ -251,8 +297,217 @@ typedef void (^Reply)(id, NSString *);
     }];
 }
 
+static OSStatus QuickKey(EventHandlerCallRef next, EventRef event, void *context) {
+    EventHotKeyID key;
+    if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof(key), NULL, &key)
+        || key.signature != 'Wrdy') return eventNotHandledErr;
+    [(__bridge Wordy *)context toggleQuick:nil];
+    return noErr;
+}
+
+- (void)updateInbox:(NSInteger)count pending:(NSInteger)pending failed:(NSInteger)failed {
+    NSString *summary = [NSString stringWithFormat:@"%ld ready", (long)(count - pending - failed)];
+    if (failed) summary = [summary stringByAppendingFormat:@", %ld need editing", (long)failed];
+    if (pending) summary = [summary stringByAppendingFormat:@", %ld looking up…", (long)pending];
+    self.inboxButton.title = count ? [@"Review Inbox      " stringByAppendingString:summary] : @"Review Inbox";
+    self.statusItem.button.toolTip = [@"Wordy — " stringByAppendingString:self.inboxButton.title];
+    NSImage *image = [NSImage imageWithSize:NSMakeSize(24, 19) flipped:YES drawingHandler:^BOOL(NSRect rect) {
+        [NSColor.blackColor set];
+        NSBezierPath *book = [NSBezierPath bezierPath];
+        book.lineWidth = 1.55;
+        book.lineJoinStyle = NSLineJoinStyleRound;
+        book.lineCapStyle = NSLineCapStyleRound;
+        [book moveToPoint:NSMakePoint(10, 4)];
+        [book curveToPoint:NSMakePoint(1.5, 3) controlPoint1:NSMakePoint(7, 2.5) controlPoint2:NSMakePoint(4, 2.5)];
+        [book lineToPoint:NSMakePoint(1.5, 15.5)];
+        [book curveToPoint:NSMakePoint(10, 16.5) controlPoint1:NSMakePoint(5, 15) controlPoint2:NSMakePoint(7, 15)];
+        [book curveToPoint:NSMakePoint(18.5, 15.5) controlPoint1:NSMakePoint(13, 15) controlPoint2:NSMakePoint(15, 15)];
+        [book lineToPoint:NSMakePoint(18.5, 3)];
+        [book curveToPoint:NSMakePoint(10, 4) controlPoint1:NSMakePoint(16, 2.5) controlPoint2:NSMakePoint(13, 2.5)];
+        [book moveToPoint:NSMakePoint(4.5, 7)];
+        [book lineToPoint:NSMakePoint(7, 12.5)];
+        [book lineToPoint:NSMakePoint(10, 7.5)];
+        [book lineToPoint:NSMakePoint(13, 12.5)];
+        [book lineToPoint:NSMakePoint(15.5, 7)];
+        [book stroke];
+        if (pending || count) {
+            NSBezierPath *dot = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(20.5, 1.5, 3.8, 3.8)];
+            dot.lineWidth = 1.0;
+            if (pending) [dot stroke]; else [dot fill];
+        }
+        return YES;
+    }];
+    image.template = YES;
+    self.statusItem.button.image = image;
+    self.statusItem.button.accessibilityLabel = [@"Wordy, Save for later, " stringByAppendingString:summary];
+}
+
+- (void)trackHover:(NSButton *)button {
+    NSTrackingArea *area = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+        owner:self userInfo:@{@"button":[NSValue valueWithNonretainedObject:button]}];
+    [button addTrackingArea:area];
+}
+
+- (void)setHover:(BOOL)inside event:(NSEvent *)event {
+    NSButton *button = [event.trackingArea.userInfo[@"button"] nonretainedObjectValue];
+    if (button == self.statusItem.button) {
+        [button highlight:inside];
+    } else {
+        ((QuickAction *)button).hovering = inside;
+        button.needsDisplay = YES;
+    }
+}
+
+- (void)mouseEntered:(NSEvent *)event { [self setHover:YES event:event]; }
+- (void)mouseExited:(NSEvent *)event { [self setHover:NO event:event]; }
+
+- (void)installQuickAdd {
+    self.statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:29];
+    [self trackHover:self.statusItem.button];
+    self.statusItem.button.target = self;
+    self.statusItem.button.action = @selector(toggleQuick:);
+    NSViewController *panel = [NSViewController new];
+    NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 345, 170)];
+    panel.view = view;
+    NSTextField *heading = [NSTextField labelWithString:@"Save for later"];
+    heading.font = [NSFont boldSystemFontOfSize:13];
+    heading.frame = NSMakeRect(15, 138, 170, 19);
+    [view addSubview:heading];
+
+    EventTypeSpec event = {kEventClassKeyboard, kEventHotKeyPressed};
+    EventHotKeyID identifier = {'Wrdy', 1};
+    OSStatus result = InstallApplicationEventHandler(QuickKey, 1, &event, (__bridge void *)self, NULL);
+    if (!result) result = RegisterEventHotKey(kVK_ANSI_W, optionKey | shiftKey, identifier,
+                                             GetApplicationEventTarget(), 0, &_quickKey);
+    NSTextField *shortcut = [NSTextField labelWithString:result ? @"Shortcut unavailable" : @"⌥⇧W"];
+    shortcut.font = [NSFont systemFontOfSize:12];
+    shortcut.textColor = NSColor.secondaryLabelColor;
+    shortcut.alignment = NSTextAlignmentRight;
+    shortcut.frame = NSMakeRect(186, 138, 142, 18);
+    [view addSubview:shortcut];
+
+    self.quickField = [[NSTextField alloc] initWithFrame:NSMakeRect(13, 90, 319, 38)];
+    self.quickField.cell = [[CaptureCell alloc] initTextCell:@""];
+    self.quickField.editable = YES;
+    self.quickField.selectable = YES;
+    self.quickField.bezeled = YES;
+    self.quickField.cell.usesSingleLineMode = YES;
+    self.quickField.cell.scrollable = YES;
+    self.quickField.bezelStyle = NSTextFieldRoundedBezel;
+    self.quickField.placeholderString = @"Word or phrase, optional sentence";
+    self.quickField.font = [NSFont systemFontOfSize:14];
+    self.quickField.lineBreakMode = NSLineBreakByClipping;
+    self.quickField.cell.sendsActionOnEndEditing = NO;
+    self.quickField.target = self;
+    self.quickField.action = @selector(capture:);
+    self.quickField.delegate = self;
+    [view addSubview:self.quickField];
+
+    self.submit = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"arrow.up.circle.fill"
+                      accessibilityDescription:@"Add to Inbox"] target:self action:@selector(capture:)];
+    self.submit.bordered = NO;
+    self.submit.imageScaling = NSImageScaleProportionallyUpOrDown;
+    self.submit.contentTintColor = NSColor.controlAccentColor;
+    self.submit.frame = NSMakeRect(295, 93, 32, 32);
+    self.submit.toolTip = @"Add to Inbox (Return)";
+    [view addSubview:self.submit];
+    self.submit.enabled = NO;
+
+    for (NSNumber *y in @[@80, @40]) {
+        NSBox *line = [[NSBox alloc] initWithFrame:NSMakeRect(14, y.doubleValue, 317, 1)];
+        line.boxType = NSBoxSeparator;
+        [view addSubview:line];
+    }
+    self.inboxButton = [[QuickAction alloc] initWithFrame:NSMakeRect(6, 46, 333, 29)];
+    self.inboxButton.target = self;
+    self.inboxButton.action = @selector(showInbox:);
+    QuickAction *quit = [[QuickAction alloc] initWithFrame:NSMakeRect(6, 6, 333, 29)];
+    quit.title = @"Quit Wordy";
+    quit.target = NSApp;
+    quit.action = @selector(terminate:);
+    for (NSButton *button in @[self.inboxButton, quit]) {
+        button.bordered = NO;
+        button.font = [NSFont systemFontOfSize:13];
+        [self trackHover:button];
+        [view addSubview:button];
+    }
+    self.quick = [NSPopover new];
+    self.quick.contentViewController = panel;
+    self.quick.behavior = NSPopoverBehaviorTransient;
+    self.quick.animates = NO;
+    [self updateInbox:0 pending:0 failed:0];
+}
+
+- (void)toggleQuick:(id)sender {
+    if (self.quick.shown) { [self.quick close]; return; }
+    for (NSView *row in self.quick.contentViewController.view.subviews) {
+        if ([row isKindOfClass:QuickAction.class]) {
+            ((QuickAction *)row).hovering = NO;
+            row.needsDisplay = YES;
+        }
+    }
+    self.previousApp = NSApp.active ? nil : NSWorkspace.sharedWorkspace.frontmostApplication;
+    [NSApp activateIgnoringOtherApps:YES];
+    NSButton *anchor = self.statusItem.button;
+    [self.quick showRelativeToRect:anchor.bounds ofView:anchor preferredEdge:NSRectEdgeMinY];
+    [self.quickField.window makeKeyWindow];
+    [self.quickField.window makeFirstResponder:self.quickField];
+}
+
+- (void)controlTextDidChange:(NSNotification *)note {
+    self.submit.enabled = [self.quickField.stringValue stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+}
+
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
+    if (command == @selector(cancelOperation:)) {
+        [self.quick close];
+        [self.previousApp activateWithOptions:0];
+        return YES;
+    }
+    return NO;
+}
+
+- (void)capture:(id)sender {
+    NSString *text = [self.quickField.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!text.length || !self.quickField.enabled) return;
+    if ([text hasPrefix:@","] || [text hasPrefix:@"，"]) { NSBeep(); return; }
+    self.quickField.enabled = self.submit.enabled = NO;
+    [self.web callAsyncJavaScript:@"return await window.wordyCapture(text)" arguments:@{@"text":text}
+        inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result, NSError *error) {
+        self.quickField.enabled = YES;
+        if (error) {
+            self.submit.enabled = YES;
+            self.inboxButton.title = @"Couldn’t add. Review Inbox";
+            NSBeep();
+            return;
+        }
+        self.quickField.stringValue = @"";
+        [self.quick close];
+        if (![result boolValue]) {
+            [self showInbox:nil];
+            NSBeep();
+        } else if (NSApp.active && self.previousApp) {
+            [self.previousApp activateWithOptions:0];
+        }
+    }];
+}
+
+- (void)showInbox:(id)sender {
+    [self.quick close];
+    [NSApp activateIgnoringOtherApps:YES];
+    [self.window makeKeyAndOrderFront:nil];
+    [self.web evaluateJavaScript:@"window.wordyInbox?.()" completionHandler:nil];
+}
+
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+    [self.window makeKeyAndOrderFront:nil];
+    return YES;
+}
+
 - (BOOL)windowShouldClose:(NSWindow *)sender {
-    [NSApp terminate:nil];
+    [sender orderOut:nil];
     return NO;
 }
 
@@ -272,6 +527,7 @@ typedef void (^Reply)(id, NSString *);
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
+    if (self.quickKey) UnregisterEventHotKey(self.quickKey);
     [self.network invalidateAndCancel];
     [self.input.fileHandleForWriting closeFile];
 }

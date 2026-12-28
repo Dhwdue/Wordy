@@ -2,7 +2,7 @@ import { CATS, label } from './notebook.mjs';
 import { hasStudyScope, isDue, poolSize } from './study.mjs';
 import { esc, bold, segHTML } from './ui.mjs';
 import { spk } from './speech.mjs';
-import { usageHTML } from './usage.mjs';
+import { learnMeaning } from './usage.mjs';
 
 const QCOUNTS = [['5', '5'], ['10', '10'], ['20', '20'], ['0', 'All']];
 export function studyLabel(c) {
@@ -40,7 +40,7 @@ export function quizHTML(z) {
   if (z.finished) {
     const right = z.order.filter(e => z.mark[e.id] === 'd').length;
     body = `<div class="card glass done"><div class="q">Done</div>
-      <div class="ctx">${right} of ${z.total} right first try · best streak ${z.best}</div>
+      <div class="ctx">${right} of ${z.total} right first try, best streak ${z.best}</div>
       <table class="sum">${z.order.map(e => `<tr data-ask="${e.id}"><td class="ph">${esc(e.phrase)}${spk(e.phrase)}</td><td>${esc(e.meaning)}<div class="muted fine">${bold(e.ex1, e.phrase) || esc(e.ex1)}${spk(e.ex1)}</div></td><td class="${z.mark[e.id] === 'x' ? 'no' : 'ok'}">${z.mark[e.id] === 'x' ? 'missed' : z.mark[e.id] === 'd' ? 'right' : ''}
         <button class="star ${e.star ? 'on' : ''}" data-star="${e.id}" title="Keep in the starred list">★</button></td></tr>`).join('')}</table>
       <div class="study-actions"><button class="btn" id="qback">Back to list</button></div></div>`;
@@ -48,13 +48,13 @@ export function quizHTML(z) {
     const q = z.q, a = z.answered, e = q.entry;
     const english = q.type !== 'meaning';   // when the options are English they can each be spoken
     const ch = q.choices.map((c, i) => `<button class="choice ${a === null ? '' : c.ok ? 'ok' : i === a ? 'bad' : ''}" data-i="${i}" ${a === null ? '' : 'disabled'}><em>${i + 1}</em><span>${esc(c.text)}${english ? spk(c.text) : ''}</span></button>`).join('');
-    const after = a === null ? `<div class="after answer-hint">Press ${q.choices.length === 1 ? '1' : '1–' + q.choices.length}${z.retrying ? ' · missed earlier, needs two in a row' : ''}</div>`
-      : `<div class="after"><div class="v">${q.choices[a].ok ? 'Right.' : 'Not quite.'} <b>${esc(e.phrase)}</b>${spk(e.phrase)} — ${esc(e.meaning)}${e.note ? ` <span class="muted">· ${esc(e.note)}</span>` : ''}</div>
+    const after = a === null ? `<div class="after answer-hint">Press ${q.choices.length === 1 ? '1' : '1–' + q.choices.length}${z.retrying ? ' (missed earlier, needs two in a row)' : ''}</div>`
+      : `<div class="after"><div class="v">${q.choices[a].ok ? 'Right.' : 'Not quite.'} <b>${esc(e.phrase)}</b>${spk(e.phrase)} — ${esc(e.meaning)}${e.note ? ` <span class="muted">${esc(e.note)}</span>` : ''}</div>
          ${[e.ex1, e.ex2].filter(Boolean).map(x => `<div class="ex">${bold(x, e.phrase) || esc(x)}${spk(x)}</div>`).join('')}
          <div class="study-actions"><button class="btn" id="qnext">Next</button></div></div>`;
     body = `<div class="card glass"><div class="q">${esc(q.prompt)}${q.type === 'phrase' ? '' : spk(q.prompt)}</div><div class="ctx">${esc(q.hint)}</div>${ch}${after}</div>`;
   }
-  return `<div class="qtop"><button id="qdone">‹ Done</button><span>${z.done} / ${z.total} · streak ${z.streak}</span><span>${esc(z.label)}</span></div><div class="qwrap">${strip}${body}</div>`;
+  return `<div class="qtop"><button id="qdone">‹ Done</button><span>${z.done} / ${z.total} &ensp; Streak ${z.streak}</span><span>${esc(z.label)}</span></div><div class="qwrap">${strip}${body}</div>`;
 }
 
 // English and Chinese share line breaks and speaker columns. Only marked English is interactive.
@@ -88,11 +88,11 @@ export function learnHTML(L, scope, { busy, configured, canListen, listening }) 
     return top(`${L.ci + 1} / ${L.words.length}`, esc(scope)) + `<div class="qwrap"><div class="lwrap">
       <div class="lcard">
         <div class="lphrase">${esc(e.phrase)}${spk(e.phrase)}</div>
-        <div class="lmeta">${esc(label(e.category))}${e.flag ? ' · need work' : ''}</div>
-        <div aria-hidden="${!shown}" class="lback ${shown ? 'on' : ''}"><div class="m">${esc(e.meaning)}</div>
+        <div class="lmeta">${esc(label(e.category))}${e.flag ? ' (needs work)' : ''}</div>
+        <div aria-hidden="${!shown}" class="lback ${shown ? 'on' : ''}">
+          ${learnMeaning(e, shown && configured, L.usage.get(e.id))}
           ${e.ex1 ? `<div class="x">${bold(e.ex1, e.phrase) || esc(e.ex1)}${spk(e.ex1)}</div>` : ''}
-          ${e.note ? `<div class="x">${esc(e.note)}</div>` : ''}
-          ${shown ? usageHTML(e, { configured, preview: L.usage.get(e.id) }) : ''}</div>
+        </div>
       </div></div></div>
       <div class="ltray">
         <button class="arw ${L.ci ? '' : 'off'}" id="lprev" title="Previous">‹</button>

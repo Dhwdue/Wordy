@@ -52,7 +52,7 @@ async function run() {
     await page.goto(origin);
     await page.getByRole('button', { name: 'Use starter words' }).click();
     await page.getByRole('button', { name: 'Set up later' }).click();
-    await page.getByRole('cell', { name: 'finicky', exact: true }).waitFor();
+    await page.getByRole('cell', { name: 'conk out', exact: true }).waitFor();
     const add = async (tab, phrase, meaning) => {
       await tab.locator('#add').fill(phrase);
       await tab.locator('#addbtn').click();
@@ -123,6 +123,7 @@ async function run() {
     await require('./browser-usage.cjs')(page, notebook);
     await require('./browser-row-delete.cjs')(page, notebook);
     await require('./browser-appearance.cjs')(page);
+    await require('./browser-inbox.cjs')(context, origin);
     assert.deepEqual(errors, []);
     console.log('Browser workflows passed');
   } finally {

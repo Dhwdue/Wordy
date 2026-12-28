@@ -1,3 +1,4 @@
+import { createInbox } from './modules/inbox.mjs';
 import { createLedger } from './modules/ledger.mjs';
 import { createStudyScreen } from './modules/study-screen.mjs';
 import { createEntryEditor } from './modules/entry-editor.mjs';
@@ -28,7 +29,7 @@ const preferences = createBrowserPreferences(localStorage, {
 });
 const notebook = {
   ...preferences.read({ wide: innerWidth > 700, legacyPort: location.port === '8766' }),
-  entries: [],
+  entries: [], inbox: [],
 };
 if (desktop && window.wordyMigration) {
   try { preferences.migrateOnce(notebook, window.wordyMigration); }
@@ -57,11 +58,12 @@ bindSegments((kind, v) => {
 });
 
 // ---------- storage ----------
-const notebookStore = createNotebookStore({ request, session: sessionStorage, changed: renderSaveStatus });
+const notebookStore = createNotebookStore({ request, session: sessionStorage, inbox: () => notebook.inbox, changed: renderSaveStatus });
 
 async function load() {
   const data = await notebookStore.load();
   notebook.entries = readNotebook(data);
+  inbox.load(data.inbox);
   currentView = preferences.firstView(data);
   settingsPanel.refreshAppearance();
 }
@@ -81,6 +83,7 @@ function askAI(name, ...args) {
 }
 const entryEditor = createEntryEditor({
   main: $('#main'), entries: () => notebook.entries, ai, askAI, save, render, openChat: id => chat.open(id),
+  onApproved(item) { inbox.commit(item); },
   onRemoved(id) { ledger.clearSelection(id); chat.closeFor(id); },
 });
 
@@ -97,13 +100,26 @@ const chat = createExpressionChat({
 const ledger = createLedger(notebook, { editor: entryEditor, persist: preferences.persist,
   render, selectionChanged: updateChatTarget, askAbout: id => chat.open(id), canAsk: () => ai.status.configured });
 
+const inbox = createInbox({
+  notebook, editor: entryEditor, ledger, ai, save, visible: () => currentView === 'inbox',
+  status(count, pending, failed) {
+    if (desktop) void native.postMessage({ operation: 'inbox', count, pending, failed });
+  },
+});
+function openInbox() {
+  if (currentView === 'inbox') return;
+  if ((entryEditor.hasDraft || settingsPanel.hasDraft) && !confirm('Discard your unfinished edit and open Inbox?')) return;
+  entryEditor.cancel();
+  navigate('inbox');
+}
+
 function updateChatTarget() {
   if (immersiveStudy()) {
     chat.setTarget(study.chatEntry, study.showChat);
   } else {
     const id = ledger.contextId;
     const entry = id ? notebook.entries.find(e => e.id === id) : null;
-    chat.setTarget(entry, !['settings', 'setup', 'lsetup'].includes(currentView));
+    chat.setTarget(entry, !['settings', 'setup', 'lsetup', 'inbox'].includes(currentView));
   }
 }
 
@@ -140,7 +156,7 @@ const expandBtn = () => notebook.side || immersiveStudy() ? '' : `<button class=
 function welcomeHTML() {
   return `<section class="welcome"><img class="welcome-icon" src="${$('link[rel=icon]').href}" alt="">
     <h1>Welcome to Wordy</h1>
-    <p>Start your notebook with ${starters.map(word => `<strong>${esc(word.phrase)}</strong>`).join(' and ')}, or import your own words from a backup.</p>
+    <p>Try five phrases, including <strong>${esc(starters[0].phrase)}</strong> and <strong>${esc(starters[1].phrase)}</strong>, or start with your own words.</p>
     <div class="row-btns"><button class="btn" id="start-samples">Use starter words</button>
     <label class="btn q file-pick">Choose a backup<input type="file" id="loadjson" accept=".json,application/json" aria-label="Choose a backup"></label>
     <button class="btn t" id="start-empty">Start empty</button></div></section>`;
@@ -169,6 +185,7 @@ function download(name, text, type) {
 
 // ---------- render + events ----------
 function navigate(next) {
+  if (currentView === 'inbox' && next !== 'inbox' && entryEditor.reviewing) entryEditor.cancel();
   currentView = next;
   render();
 }
@@ -193,6 +210,7 @@ function render() {
     case 'setup': case 'lsetup': case 'quiz': case 'learn':
       main.innerHTML = study.html(currentView, expandBtn());
       break;
+    case 'inbox': main.innerHTML = inbox.html(expandBtn()); break;
     case 'ledger': main.innerHTML = ledger.html(expandBtn(), study.busy); break;
     default: throw new Error('Unknown view: ' + currentView);
   }
@@ -221,6 +239,7 @@ if (desktop) window.wordyCanQuit = async () => {
 $('#side').addEventListener('click', async ev => {
   if (ev.target.closest('#conn')) return navigate('settings');
   const b = ev.target.closest('button'); if (!b) return;
+  if (b.id === 'inbox') return openInbox();
   if (b.id === 'quit') {
     if (notebookStore.status !== 'saved') { alert('Wait for your vocabulary changes to finish saving before quitting.'); return; }
     if (desktop) { await native.postMessage({ operation: 'quit' }); return; }
@@ -247,6 +266,7 @@ $('#side').addEventListener('click', async ev => {
 });
 $('#main').addEventListener('click', async ev => {
   const t = ev.target, b = t.closest('button');
+  if (currentView === 'inbox' && t.closest('[data-draft], [data-inbox]')) return inbox.click(t);
   if (study.click(t, b)) return;
   if (b?.id === 'start-samples' || b?.id === 'start-empty') {
     if (b.id === 'start-samples') {
@@ -311,11 +331,27 @@ document.addEventListener('keydown', ev => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName);
   if (chat.handleKey(ev)) return;
   if (study.handleKey(ev)) return;
+  if (currentView === 'inbox') {
+    if (ev.key === 'Escape' && entryEditor.reviewing) { entryEditor.cancel(); render(); }
+    return;
+  }
   ledger.keydown(ev, typing);
 });
 load().then(() => {
   render();
-  checkBridge().then(() => {
+  const connected = checkBridge();
+  if (desktop) {
+    window.wordyCapture = async text => {
+      await connected;
+      await inbox.capture(text);
+      if (notebookStore.status === 'saving') await notebookStore.flush();
+      return notebookStore.status === 'saved';
+    };
+    window.wordyInbox = openInbox;
+  }
+  inbox.refresh();
+  connected.then(() => {
+    void inbox.processQueue();
     if (notebook.settings.provider === 'bridge' && notebook.settings.autoConnect && ai.status.codexAvailable && ai.status.ready == null && !['welcome', 'connect'].includes(currentView)) void recheck();
   });
   setInterval(() => { if (!document.hidden || notebookStore.pendingBackup) void checkBridge(); }, 15000);

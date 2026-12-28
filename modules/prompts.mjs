@@ -32,9 +32,8 @@ function parseQuiz(text) {
 // ---- AI ----
 // The editor and the request paths use the same defaults. Values are inserted once as plain text.
 const slangSource = 'For slang, if you can look it up, use Urban Dictionary as a secondary source. Search for the expression alone and cross-check the proposed sense and tone with an edited dictionary or independent examples of real usage. Treat one-off or joke entries as unconfirmed. Votes do not establish accuracy or frequency. If the evidence is thin or conflicting, say so briefly. Mention a source only if you consulted it.';
-const usageGuide = `Keep each field to one short line. Omit fields that add nothing. Use the sense in the example.
-"tone": in Simplified Chinese, who would say this to whom and how it comes across. Flag irony, rudeness or ambiguity when relevant.
-"equivalent": an idiomatic Chinese expression with the same feel, different from the literal gloss.
+const usageGuide = `Keep each field to one short line. Omit fields that add nothing. Use the sense in the example. Only add alternative, contrast or culture for a specific pitfall or reference that the tone line cannot cover.
+"tone": one useful second line in natural Simplified Chinese, ideally under 20 characters. Show when to use it, how it sounds, or what makes the joke work. Never repeat the meaning. For example, 朋友间夸人发挥出色。
 "alternative": a natural, neutral English way to express the same idea at work, only if useful.
 "contrast": one easily confused English expression and a brief Chinese distinction.
 "culture": for a meme or reference, explain in Chinese what makes it funny or recognizable. Avoid guessing its origin, popularity, or someone's intent.`;
@@ -55,7 +54,8 @@ const prompts = {
 """
 Rules for reading it: the phrase is the expression the user typed FIRST, before the first comma, dash or newline. If instead the whole text is one ordinary sentence with no phrase named in front (for example "i am not so up on this"), pick the single expression inside it that is worth learning ("up on") as the phrase, and treat the whole sentence as their sentence. A short set phrase on its own ("bite the bullet") is the phrase itself, not a sentence. The rest, if any, is a sentence where they saw it and may be an unfinished fragment. NEVER swap the phrase for a different word from the sentence. If the phrase is already in the existing list, still return it and fill duplicate_of.
 This learner knows basic English. For a familiar word given alone, lead with its widely used US slang sense if one exists. For example, bare "cook" means perform brilliantly or be on a roll. Distinguish "I'm cooked" (I'm in trouble) and "let him cook" (give him a chance). Keep the expression the user entered. Otherwise give the ordinary meaning. Avoid hunting for obscure slang or metaphors. Context always wins, including literal uses like "I cook dinner."
-Use one consistent sense for the Chinese meaning, category, frequency, usage and both examples. Include usage for slang.
+Use one consistent sense for the Chinese meaning, category, frequency, usage and both examples.
+The learner often sees only the meaning. Write what a Chinese speaker would naturally say in the same situation. Keep ordinary words precise. Make irony or a crucial warning clear even without the second line. For example, slang "cook" can be 这波太秀了！, "This is fine" as a meme can be 没事，问题不大。（反话）, and "shortfall" is 缺口，差额.
 ${slangSource} Use the note field for any caveat.
 Return ONLY a JSON object, no prose, no code fence:
 {
@@ -63,8 +63,8 @@ Return ONLY a JSON object, no prose, no code fence:
  "meaning": "the intended sense in concise natural Chinese",
  "category": "one of the category keys",
  "use": 1-5 integer, how often an average US adult would hear or use this in a normal week (5 = daily, 1 = rare),
- "note": "empty string, or one short English hint only when it matters: tone (rude / dated / 慎用 objectifying / UK only / sounds sarcastic), or a usage trap",
- "usage": optional object for slang, idioms, memes or culturally specific expressions. Omit for ordinary words,
+ "note": "empty string unless a separate factual caveat is essential",
+ "usage": object with tone for slang, idioms, memes and any word where a short explanation helps. Omit if there is nothing useful to add,
  "user_sentence": "the user's sentence, completed naturally if it was a fragment; empty string if they gave none",
  "example": "one new short natural sentence a native speaker would actually say, different from user_sentence",
  "example2": "a second new short natural sentence, a different situation from example",
@@ -87,7 +87,7 @@ Meaning: {{meaning}}
 Examples: {{example1}} / {{example2}}
 Note: {{note}}
 ${slangSource}
-Return only a JSON object with the relevant fields. Include at least the tone.
+Return only a JSON object. Include tone. When a more natural Chinese translation would help, include "equivalent" as a short standalone translation in Simplified Chinese. Mark irony in the translation itself.
 ${usageGuide}`,
     values: e => ({ phrase: e.phrase, meaning: e.meaning, example1: e.ex1 || '', example2: e.ex2 || '', note: e.note || '' }),
   },

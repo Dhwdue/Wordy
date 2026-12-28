@@ -2,10 +2,10 @@ import { $, esc, segHTML } from './ui.mjs';
 import { CATS, entryDraft, appendEntry, duplicateForDraft, findDup, mergeSentence } from './notebook.mjs';
 import { fromCSV, uniqueCsvEntries } from './exchange.mjs';
 import { parseAI } from './prompts.mjs';
-import { usageHTML, loadUsage, editUsage, editedUsage } from './usage.mjs';
+import { meaningEditor, loadUsage } from './usage.mjs';
 
 // Manual additions, AI lookups and bulk fixes all go through the same editor and commit path.
-export function createEntryEditor({ main, entries, ai, askAI, save, render, openChat, onRemoved }) {
+export function createEntryEditor({ main, entries, ai, askAI, save, render, onApproved, openChat, onRemoved }) {
   let draft = '', editing = null, pending = null, activeLookup = null, error = '';
   const newBatch = (total = 0) => ({ text: '', active: total > 0, items: [], done: 0, total, message: '' });
   let bulk = newBatch();
@@ -48,7 +48,7 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
     const notebook = entries();
     const batch = bulk = newBatch(lines.length);
     for (const line of lines) {
-      batch.message = `${batch.done + 1} / ${batch.total} · ${line}`; render();
+      batch.message = `${batch.done + 1} / ${batch.total}\u2002${line}`; render();
       try {
         const result = await lookup(line, notebook);
         if (bulk !== batch) return; // A backup replaced the notebook while the lookup ran.
@@ -115,7 +115,7 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
       if (replacement) {
         draftForm.querySelector('.dup')?.remove();
         const duplicate = replacement.querySelector('.dup');
-        if (duplicate) draftForm.querySelector('.usage').before(duplicate);
+        if (duplicate) draftForm.querySelector('.act').before(duplicate);
         draftForm.querySelector('[data-a=save]').textContent = replacement.querySelector('[data-a=save]').textContent;
         replacement.replaceWith(draftForm);
       }
@@ -124,6 +124,7 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
 
   function formHTML(e, mode, extra = {}) {
     const configured = ai.status.configured;
+    const { fields, extras } = meaningEditor(e, configured);
     const udots = [1, 2, 3, 4, 5].map(u => `<button type="button" class="udot ${u <= e.use ? 'on' : ''}" data-u="${u}" aria-label="${u} out of 5" aria-pressed="${u === e.use}">●</button>`).join('');
     const typed = extra.typed && extra.sentence && extra.sentence !== extra.typed ? `<div class="typed">you typed: ${esc(extra.typed)}</div>` : '';
     const dup = extra.dup ? `<div class="dup"><span>Already saved</span><b>${esc(extra.dup.phrase)}</b><span>${esc(extra.dup.meaning)}</span></div>` : '';
@@ -131,30 +132,34 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
     return `<div class="form glass" data-mode="${mode}" data-qi="${extra.qi ?? ''}">
       <div class="g">
         <input class="field ph" data-f="phrase" value="${esc(e.phrase)}" placeholder="phrase">
-        <input class="field" data-f="meaning" value="${esc(e.meaning)}" placeholder="意思">
+        ${fields}
         <span role="group" aria-label="How common" title="how common">${udots}</span>
       </div>
       <div class="segrow">${segHTML('cat', CATS.map(c => [c.key, c.label]), e.category)}</div>
       ${exrow('ex1', 'example 1')}${typed}
       ${exrow('ex2', 'example 2')}
-      <input class="field form-note" data-f="note" value="${esc(e.note)}" placeholder="note (tone, caution) — optional">
+      <div class="usage-extra">${extras}</div>
       ${dup}
-      ${usageHTML(e, { editable: true, configured })}
       <div class="act">
         <button class="btn" data-a="save">${extra.dup ? 'Save separately' : 'Save'}</button>
         <button class="btn q" data-a="cancel">${mode === 'new' ? 'Discard' : mode === 'bulk' ? 'Skip' : 'Cancel'}</button>
         ${mode === 'bulk' ? `<button class="btn q" data-q="retry" data-i="${extra.qi}" ${extra.busy ? 'disabled' : ''}>${extra.busy ? '…' : 'Ask again'}</button>` : ''}
-        ${mode === 'edit' && configured ? '<button class="btn t" data-a="ask">Ask about this expression</button>' : ''}
+        ${mode === 'edit' && configured ? '<button class="btn t" data-a="ask">Ask</button>' : ''}
         ${mode === 'edit' ? `<button class="btn t danger" data-a="delete">Delete</button>` : ''}
-        <div class="r">${mode === 'edit' ? `<label><input type="checkbox" data-f="flag" ${e.flag ? 'checked' : ''}> need work</label><label><input type="checkbox" data-f="star" ${e.star ? 'checked' : ''}> starred</label><span>${e.srs.hits} hit · ${e.srs.misses} miss${e.srs.due ? ' · due ' + e.srs.due : ''}</span>` : ''}</div>
+        <div class="r">${mode === 'edit' ? `<label><input type="checkbox" data-f="flag" ${e.flag ? 'checked' : ''}> need work</label><label><input type="checkbox" data-f="star" ${e.star ? 'checked' : ''}> starred</label>${e.srs.due ? `<span>due ${esc(e.srs.due)}</span>` : ''}` : ''}</div>
       </div></div>`;
   }
-  function readForm(root) {
+  function readForm(root, savedUsage) {
     const e = {};
     for (const el of root.querySelectorAll('[data-f]')) e[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value.trim();
     e.category = root.querySelector('.seg button.on').dataset.v;
     e.use = root.querySelectorAll('.udot.on').length || 3;
-    if (root.querySelector('.usage-body[data-edited]')) e.usage = editedUsage(root);
+    for (const field of root.querySelectorAll('[data-usage]')) {
+      e.usage ||= { ...savedUsage };
+      const value = field.value.trim();
+      if (value) e.usage[field.dataset.usage] = value;
+      else delete e.usage[field.dataset.usage];
+    }
     return e;
   }
 
@@ -192,7 +197,7 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
         <div class="muted fine">${sentence ? 'would add: ' + esc(sentence) : 'nothing new in this line'}</div></span>
         <span class="st">${sentence ? `<button class="btn t" data-q="merge" data-i="${i}">Merge</button>` : ''}<button class="btn t" data-q="skip" data-i="${i}">Skip</button></span></div>`;
     }).join('');
-    const summary = bulk.active ? '' : `<p class="muted queue-summary">${inCount} saved${need.length ? ` · ${need.length} need you` : ''}</p>`;
+    const summary = bulk.active ? '' : `<p class="muted queue-summary">${inCount} saved${need.length ? `, ${need.length} need review` : ''}</p>`;
     return (rows ? `<div class="queue-list glass">${rows}</div>` : '') + summary;
   }
 
@@ -208,6 +213,10 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
       ev.preventDefault();
       void add();
     }
+  });
+  main.addEventListener('dblclick', ({ target }) => {
+    if (!target.matches('.form, .segrow, .g, .exrow, .act')) return;
+    target.closest('.form[data-mode="edit"]')?.querySelector('[data-a="cancel"]').click();
   });
   main.addEventListener('click', async ev => {
     const t = ev.target, b = t.closest('button'), form = t.closest('.form');
@@ -236,23 +245,23 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
     }
     if (b?.dataset.re) return regen(form, b.dataset.re, b);
     if (!b?.dataset.a) return;
-    if (b.dataset.a === 'edit-usage') return editUsage(b);
     if (b.dataset.a === 'usage') {
       const fields = readForm(form);
       if (!fields.phrase) return alert('Enter a phrase first.');
       return loadUsage(b, fields, askAI, { stillEditing: () => stillEditing(form, fields) });
     }
     const mode = form.dataset.mode, item = mode === 'bulk' ? bulk.items[+form.dataset.qi] : null;
-    const entry = item ? item.entry : mode === 'new' ? pending.entry : entries().find(e => e.id === editing);
+    const entry = item ? item.entry : (mode === 'new' || mode === 'inbox') ? pending.entry : entries().find(e => e.id === editing);
     if (b.dataset.a === 'ask') return openChat(entry.id);
     if (b.dataset.a === 'cancel' && item) { item.open = false; item.status = 'skipped'; return render(); }
     if (b.dataset.a === 'save') {
-      const updated = readForm(form);
+      const updated = readForm(form, entry.usage);
       if (!updated.phrase || !updated.meaning) return alert('Enter a phrase and a meaning before saving.');
       b.disabled = true;
       Object.assign(entry, updated);
       if (updated.usage && !Object.keys(updated.usage).length) delete entry.usage;
       if (mode !== 'edit') appendEntry(entries(), entry);
+      if (mode === 'inbox') onApproved(pending.inbox);
       if (item) { item.open = false; item.status = 'added'; }
       else { pending = null; editing = null; }
       await save();
@@ -275,6 +284,11 @@ export function createEntryEditor({ main, entries, ai, askAI, save, render, open
       activeLookup = null; editing = null; pending = null; draft = ''; error = '';
       bulk = newBatch();
     },
+    lookup, blankEntry,
+    duplicate(item) { return findDup(item.entry.phrase, entries()); },
+    get reviewing() { return pending?.inbox ?? null; },
+    review(item) { activeLookup = null; editing = null; pending = { inbox: item, entry: item.entry }; },
+    inboxHTML(item) { return formHTML(item.entry, 'inbox', { ...item, dup: this.duplicate(item) }); },
     editHTML(entry) { return formHTML(entry, 'edit'); },
     addHTML(expand, studyBusy) {
       const blocked = !!activeLookup || studyBusy;

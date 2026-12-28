@@ -1,6 +1,6 @@
 import { $, esc, dots, GEAR, CHEV, bold, placeThumbs } from './ui.mjs';
 import { spk } from './speech.mjs';
-import { CATS, label, today } from './notebook.mjs';
+import { CATS, label, meaningLines, today } from './notebook.mjs';
 import { drawReview, isDue } from './study.mjs';
 
 function matchesScope(entry, { kind, cat }, day) {
@@ -14,7 +14,7 @@ function matchesScope(entry, { kind, cat }, day) {
 export function visibleEntries(entries, { scope, query, sortKey, sortDir }, day = today()) {
   const needle = query.toLowerCase();
   const rows = entries.filter(e => matchesScope(e, scope, day) && (!needle ||
-    [e.phrase, e.meaning, e.ex1, e.ex2, e.note].join(' ').toLowerCase().includes(needle)));
+    [e.phrase, e.meaning, e.ex1, e.ex2, e.note, e.usage?.equivalent, e.usage?.tone].join(' ').toLowerCase().includes(needle)));
   const direction = sortDir === 'asc' ? 1 : -1;
   const categoryIndex = e => CATS.findIndex(c => c.key === e.category);
   rows.sort((a, b) => {
@@ -38,22 +38,38 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
   const list = { scope: { kind: 'all' }, query: '', sortKey: 'new', sortDir: 'desc', selected: null };
   const review = { ids: [], i: 0, dirty: true };
 
-  function rowsHTML(rows) {
+  function rowsHTML(rows, inbox = false) {
     if (!rows.length) return `<p class="muted empty-list">Nothing here${list.query ? ' for "' + esc(list.query) + '"' : ''}.</p>`;
-    const ex = notebook.showEx;
+    const ex = inbox || notebook.showEx;
     const th = (key, name) => {
+      if (inbox) return `<th class="${key}">${name}</th>`;
       const active = list.sortKey === key;
       const direction = list.sortDir === 'asc' ? 'ascending' : 'descending';
       const arrow = active ? `<span class="arr" aria-hidden="true">${list.sortDir === 'asc' ? '▲' : '▼'}</span>` : '';
       return `<th data-sort="${key}"${active ? ` aria-sort="${direction}"` : ''}><button type="button">${name}${arrow}</button></th>`;
     };
-    let h = `<table><colgroup><col class="c-ph"><col class="c-mn"><col class="c-ex"><col class="c-cat"><col class="c-use"></colgroup>
-      <tr>${th('phrase', 'Phrase')}<th>Meaning</th><th>${ex ? 'Examples' : ''}</th>${th('cat', 'Category')}${th('use', 'Use')}</tr>`;
-    for (const e of rows) {
-      if (editor.editingId === e.id) { h += `<tr><td colspan="5" class="editing-cell">${editor.editHTML(e)}</td></tr>`; continue; }
-      const ph = (e.flag ? `<mark>${esc(e.phrase)}</mark>` : esc(e.phrase)) + (e.star ? ' <span class="star on">★</span>' : '') + spk(e.phrase);
-      h += `<tr class="row ${list.selected === e.id ? 'sel' : ''}" data-id="${e.id}"><td class="ph">${ph}</td><td>${esc(e.meaning)}${ex && e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</td><td class="exc">${ex ? `<div>${esc(e.ex1)}</div>${e.ex2 ? `<div>${esc(e.ex2)}</div>` : ''}` : ''}</td><td class="cat">${label(e.category)}</td>
-        <td aria-label="Usage frequency ${e.use} out of 5"><div class="row-use">${dots(e.use)}<button class="row-more" aria-label="More actions for ${esc(e.phrase)}" aria-haspopup="menu" title="More actions">•••</button></div></td></tr>`;
+    let h = `<table class="${ex ? '' : 'compact'}">
+      <tr>${th('phrase', 'Phrase')}<th class="meaning">Meaning</th><th class="exc">Examples</th>${th('cat', 'Category')}${inbox ? '<th class="decision">Actions</th>' : th('use', 'Use')}</tr>`;
+    for (const row of rows) {
+      const e = inbox ? row.entry : row;
+      if (!inbox && editor.editingId === e.id) { h += `<tr><td colspan="${ex ? 5 : 4}" class="editing-cell">${editor.editHTML(e)}</td></tr>`; continue; }
+      const { primary, secondary } = meaningLines(e);
+      const ph = inbox ? `<button class="draft-phrase" aria-expanded="${editor.reviewing === row}">${esc(e.phrase)}</button>` : (e.flag ? `<mark>${esc(e.phrase)}</mark>` : esc(e.phrase)) + (e.star ? ' <span class="star on">★</span>' : '') + spk(e.phrase);
+      const duplicate = inbox && editor.duplicate(row);
+      const attrs = inbox ? 'class="row draft-row" data-draft="' + row.id + '"' :
+        `class="row ${list.selected === e.id ? 'sel' : ''}" data-id="${e.id}"`;
+      h += `<tr ${attrs}><td class="ph">${ph}${inbox && row.error ? '<div class="note">Lookup failed</div>' : duplicate ? '<div class="note">Already saved</div>' : ''}</td>
+        <td lang="zh-CN">${inbox && row.waiting ? 'Looking up…' : esc(primary)}${secondary ? `<div class="note" title="${esc(secondary)}">${esc(secondary)}</div>` : ''}</td>
+        <td class="exc"><div>${esc(e.ex1)}</div>${e.ex2 ? `<div>${esc(e.ex2)}</div>` : ''}</td><td class="cat">${inbox && row.waiting ? '' : label(e.category)}</td>`;
+      if (inbox) {
+        const approve = !row.waiting && e.meaning && !duplicate;
+        h += `<td class="decision">
+          <button class="accept" data-inbox="approve" aria-label="Approve ${esc(e.phrase)}" title="${approve ? 'Approve and add to All' : 'Open this draft to review it first'}" ${approve ? '' : 'disabled'}>✓</button>
+          <button class="reject" data-inbox="reject" aria-label="Reject ${esc(e.phrase)}" title="Reject draft">×</button></td></tr>`;
+        if (editor.reviewing === row) h += `<tr><td colspan="5" class="editing-cell">${row.error ? `<p class="err">${esc(row.error)} <button class="btn q" data-inbox="retry" data-draft="${row.id}">Retry</button></p>` : ''}${editor.inboxHTML(row)}</td></tr>`;
+        continue;
+      }
+      h += `<td aria-label="Usage frequency ${e.use} out of 5"><div class="row-use">${dots(e.use)}<button class="row-more" aria-label="More actions for ${esc(e.phrase)}" aria-haspopup="menu" title="More actions">•••</button></div></td></tr>`;
     }
     return h + '</table>';
   }
@@ -73,12 +89,12 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
     const e = notebook.entries.find(x => x.id === review.ids[review.i]); if (!e) return '';
     const ex = e.ex1 || e.ex2;
     const sentence = bold(ex, e.phrase) || `<b>${esc(e.phrase)}</b>${ex ? ' — ' + esc(ex) : ''}`;
-    const other = e.ex1 && e.ex2 ? ` &nbsp;·&nbsp; ${esc(e.ex2)}` : '';
+    const other = e.ex1 && e.ex2 ? `<span>${esc(e.ex2)}</span>` : '';
     const position = review.i + 1, count = review.ids.length;
     return `<button class="story-nav" data-nav="-1" title="Previous card (←)" aria-label="Previous card">${CHEV('l')}</button>
       <div class="story-text" data-edit><div class="s">${sentence}<span class="story-speaker">${spk(ex || e.phrase)}</span></div>
-      <div class="m">${esc(e.meaning)}${other}</div></div>
-      <button class="story-nav" data-nav="1" title="Next card (→) · ${position} of ${count}" aria-label="Next card, currently ${position} of ${count}">
+      <div class="m"><span>${esc(meaningLines(e).primary)}</span>${other}</div></div>
+      <button class="story-nav" data-nav="1" title="Next card (→), currently ${position} of ${count}" aria-label="Next card, currently ${position} of ${count}">
         <span class="story-count" aria-hidden="true">${position} / ${count}</span>
         <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
           <circle class="timer-track" cx="16" cy="16" r="13.5"/>
@@ -135,6 +151,7 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
     return `<div class="sh"><h1 class="brand"><img src="${$('link[rel=icon]').href}" alt="">Wordy</h1><span><button class="ic ${view === 'settings' ? 'on' : ''}" id="gear" title="Settings">${GEAR}</button><button class="ic" id="collapse" title="Hide sidebar">${CHEV('l')}</button></span></div>
     ${nav('all', '', 'All')}
     ${CATS.map(c => nav('cat', c.key, c.label)).join('')}
+    ${notebook.inbox ? `<div class="inbox-rule"></div><button id="inbox" class="nav ${view === 'inbox' ? 'on' : ''}" ${view === 'inbox' ? 'aria-current="page"' : ''}><span><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 11l3-7h10l3 7v5H2Z"/><path d="M2 11h5l1.3 2h3.4l1.3-2h5"/></svg> Inbox</span><span id="inbox-count">${notebook.inbox.length}</span></button>` : ''}
     <span class="lbl">Study</span>
     ${nav('flag', '', '<mark>Need work</mark>', 'Missed twice or more')}
     ${nav('star', '', '<span class="star on">★</span> Starred', 'Words you starred to drill again')}
@@ -266,7 +283,11 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
   });
   main.addEventListener('change', ({ target }) => {
     if (target.id === 'showex') {
-      notebook.showEx = target.checked; persist('showEx', target.checked); redrawRows();
+      notebook.showEx = target.checked; persist('showEx', target.checked);
+      // Switch the columns in place so an open editor keeps unsaved text.
+      main.querySelector('#rows table')?.classList.toggle('compact', !target.checked);
+      const editing = main.querySelector('.editing-cell');
+      if (editing) editing.colSpan = target.checked ? 5 : 4;
     }
     if (target.id === 'sort') {
       list.sortKey = target.value; list.sortDir = target.value === 'phrase' ? 'asc' : 'desc'; redrawRows();
@@ -280,6 +301,7 @@ export function createLedger(notebook, { editor, persist, render, selectionChang
 
   return {
     html, sidebarHTML,
+    inboxRows(items) { return items.length ? rowsHTML(items, true) : '<p class="muted empty-list">Inbox is empty.</p>'; },
     clearSelection(id) { if (list.selected === id) list.selected = null; },
     get contextId() { return editor.editingId || list.selected; },
     setScope(kind, cat) { list.scope = kind === 'cat' ? { kind, cat } : { kind }; editor.edit(null); },

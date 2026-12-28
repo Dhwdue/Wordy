@@ -1,6 +1,8 @@
 import { notebookVersion } from './runtime-defaults.mjs';
 
-export const notebookDocument = entries => ({ version: notebookVersion, entries });
+export const notebookDocument = (entries, inbox = []) => ({
+  version: notebookVersion, entries, ...(inbox.length ? { inbox } : {}),
+});
 
 const CATS = [
   { key: 'formal', label: 'Formal' },
@@ -24,16 +26,40 @@ export function normalizeUsage(value) {
   if (Object.keys(notes).length) return notes;
 }
 
+// Older notebooks may store the conversational translation separately from the gloss.
+export function meaningLines(entry) {
+  const usage = normalizeUsage(entry.usage);
+  const primary = usage?.equivalent || entry.meaning;
+  const secondary = usage?.tone || entry.note;
+  return { primary, secondary: secondary === primary ? '' : secondary, usage };
+}
+
 const today = (d = new Date()) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 
 const starters = [
-  { phrase: 'finicky', meaning: '挑剔的；难伺候的', category: 'spoken', use: 3,
-    example: 'My cat is finicky about which bowl I use.',
-    example2: 'The printer is finicky about thick paper.', note: 'Works for picky people and temperamental machines.' },
-  { phrase: 'wiggle room', meaning: '回旋余地；可以灵活调整的空间', category: 'work', use: 4,
-    example: 'Do we have any wiggle room on the deadline?',
-    example2: 'I left some wiggle room in the budget for repairs.', note: '' },
+  { phrase: 'conk out', meaning: '突然坏掉；累得睡着了', category: 'spoken', use: 3,
+    example: 'My laptop conked out halfway through the meeting.',
+    example2: 'I conked out on the sofa before the movie ended.',
+    note: '说机器就是“罢工了”，说人通常是“累得睡着了”。' },
+  { phrase: 'hash out', meaning: '把细节谈妥', category: 'work', use: 4,
+    example: 'Let’s hash out the details over lunch.',
+    example2: 'We finally hashed out a deal.',
+    note: '',
+    usage: { tone: '常接 details 或 a plan，强调讨论出结果。', contrast: 'talk over 侧重交换意见，hash out 侧重把事情谈妥。' } },
+  { phrase: 'get wind of', meaning: '听到风声', category: 'spoken', use: 3,
+    example: 'How did the press get wind of the sale?',
+    example2: 'Someone got wind of the surprise party.',
+    note: '消息还没公开，就有人先听说了。' },
+  { phrase: 'a tall order', meaning: '很难办到的事', category: 'work', use: 3,
+    example: 'Finishing by Friday is a tall order.',
+    example2: 'That’s a tall order for a team of two.',
+    note: '',
+    usage: { tone: '委婉地说对方的要求有点高。', alternative: 'That might be difficult by Friday.' } },
+  { phrase: 'peter out', meaning: '逐渐减弱，最后消失', category: 'spoken', use: 3,
+    example: 'The applause petered out.',
+    example2: 'The trail petered out at the edge of the woods.',
+    note: '强调慢慢停下来，和突然中断的 conk out 不同。' },
 ];
 
 function readNotebook(data) {

@@ -1,5 +1,5 @@
 <h1>给 Wordy 连接 AI</h1>
-<p><a href="ai-setup.md">English</a> · 简体中文</p>
+<p><a href="ai-setup.md">English</a> &ensp; 简体中文</p>
 
 <p>想让 Wordy 帮你查释义、写例句或编小故事，先连接一个账户。第一次选好生词本，Wordy 就会带你设置。以后也可以点侧栏里的连接状态，或打开 <strong>Settings → AI provider</strong>。</p>
 
@@ -16,7 +16,7 @@
 <h2>我有 OpenAI 或 Anthropic 的 API 密钥</h2>
 <ol>
 <li>选 <strong>OpenAI → API key</strong> 或 <strong>Anthropic</strong>。需要填写对应服务商开发者账户的密钥。包括连接测试在内的请求都使用该账户的额度和计费方式。</li>
-<li>粘贴密钥。Wordy 已经填好了一个模型。如果你的账户使用其他模型，可以改填相应的模型 ID。<a href="https://platform.openai.com/api-keys">获取 OpenAI 密钥</a> · <a href="https://platform.claude.com/settings/keys">获取 Anthropic 密钥</a>。</li>
+<li>粘贴密钥。Wordy 已经填好了一个模型。如果你的账户使用其他模型，可以改填相应的模型 ID。<a href="https://platform.openai.com/api-keys">获取 OpenAI 密钥</a> &ensp; <a href="https://platform.claude.com/settings/keys">获取 Anthropic 密钥</a>。</li>
 <li>点 <strong>Connect</strong>。如果测试失败，检查密钥、账户额度和模型访问权限。密钥保存在当前浏览器的用户配置中，发起请求时会发送给所选服务商。</li>
 </ol>
 

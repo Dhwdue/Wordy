@@ -49,6 +49,8 @@ module.exports = async function checkRowDelete(page, notebookFile) {
   assert.equal(await page.locator('#count').textContent(), '0 shown');
   assert.equal(await all.locator('span').last().textContent(), String(original.length + 1));
   assert.equal(await category.locator('span').last().textContent(), String(original.filter(e => e.category === 'slang').length));
+  // The row disappears before the server acknowledges the write.
+  await page.locator('#savebar').waitFor({ state: 'hidden' });
   await page.reload();
   await row(literal).waitFor();
   assert.equal(await row(slang).count(), 0);

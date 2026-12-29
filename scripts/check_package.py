@@ -17,6 +17,10 @@ def check_app(app, tmp):
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
     assert info['CFBundleExecutable'] == 'Wordy' and not info.get('LSUIElement')
     assert 'WebKit.framework' in subprocess.check_output(['otool', '-L', contents / 'MacOS/Wordy'], text=True)
+    assert (contents / 'Frameworks/Sparkle.framework/Sparkle').is_file()
+    if not info['CFBundleIdentifier'].endswith('.preview'):
+        assert info['SUFeedURL'].startswith('https://') and info['SUPublicEDKey']
+        assert info['SURequireSignedFeed'] and info['SUVerifyUpdateBeforeExtraction']
     assert (interface / 'styles.css').read_bytes() == (ROOT / 'styles.css').read_bytes()
     assert b'src="desktop.js"' in (interface / 'index.html').read_bytes()
     assert (interface / 'desktop.js').stat().st_size > 0

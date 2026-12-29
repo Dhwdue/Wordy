@@ -1,5 +1,6 @@
 """Build Wordy’s Mac app, drag-to-install disk image, and ZIP."""
 import argparse
+import hashlib
 from pathlib import Path
 import platform
 import plistlib
@@ -47,12 +48,33 @@ def build_installer(app, target, work):
     })
 
 
+REPO = 'https://github.com/Dhwdue/Wordy'
+SPARKLE = '2.11.1'
+SPARKLE_SHA256 = 'd1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98'
+PUBLIC_KEY = 'KH46NtoDqaD8mkfz18rDawDAZ6rjYX7wOnUAWCC1dRM='
+
+
+def sparkle_sdk():
+    """Use the same verified Sparkle build for embedding and signing releases."""
+    sdk = ROOT / 'build' / ('sparkle-' + SPARKLE)
+    archive = sdk / f'Sparkle-{SPARKLE}.tar.xz'
+    sdk.mkdir(parents=True, exist_ok=True)
+    if not archive.is_file():
+        url = f'https://github.com/sparkle-project/Sparkle/releases/download/{SPARKLE}/{archive.name}'
+        subprocess.run(['curl', '-fLsS', '--retry', '3', '--proto', '=https', '--output', archive, url], check=True)
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != SPARKLE_SHA256:
+        raise SystemExit(f'Unexpected Sparkle checksum. Remove {archive} and retry.')
+    subprocess.run(['tar', '-xJf', archive, '-C', sdk], check=True)
+    return sdk
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--preview', action='store_true', help='Use a separate bundle and notebook for local testing.')
     preview = parser.parse_args().preview
     if sys.platform != 'darwin':
         raise SystemExit('Build the Mac app on macOS.')
+    sdk = sparkle_sdk()
     DIST.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
@@ -94,18 +116,28 @@ def main():
             path.write_bytes(data)
         subprocess.run([str(ROOT / 'node_modules/.bin/esbuild'), str(ROOT / 'app.js'), '--bundle', '--format=iife',
                         '--target=safari14', f'--outfile={interface / "desktop.js"}'], check=True)
+        framework = app / 'Contents/Frameworks/Sparkle.framework'
+        subprocess.run(['ditto', sdk / 'Sparkle.framework', framework], check=True)
+        license_dir = app / 'Contents/Resources/licenses/sparkle'
+        license_dir.mkdir(exist_ok=True)
+        (license_dir / 'LICENSE').write_bytes((sdk / 'LICENSE').read_bytes())
         launcher = app / 'Contents/MacOS/Wordy'
         worker = launcher.with_name('wordy-worker')
         launcher.rename(worker)
         subprocess.run(['clang', '-Os', '-mmacosx-version-min=11.0', '-fobjc-arc', '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'Carbon',
-                        str(ROOT / 'scripts/launcher.m'), '-o', str(launcher)], check=True)
+                        '-F', str(sdk), str(ROOT / 'scripts/launcher.m'), '-o', str(launcher)], check=True)
         info = app / 'Contents/Info.plist'
         with info.open('rb') as f:
             metadata = plistlib.load(f)
-        metadata.update(CFBundleShortVersionString='0.3.2', CFBundleVersion='11', LSMinimumSystemVersion='11.0',
+        metadata.update(CFBundleShortVersionString='0.4.0', CFBundleVersion='13', WordyRepository=REPO, LSMinimumSystemVersion='11.0',
                         CFBundleDisplayName='Wordy Preview' if preview else 'Wordy',
                         LSMultipleInstancesProhibited=True,
                         NSAppTransportSecurity={'NSAllowsArbitraryLoads': True})
+        if not preview:
+            metadata.update(SUFeedURL=REPO + '/releases/latest/download/appcast.xml',
+                            SUPublicEDKey=PUBLIC_KEY, SUEnableAutomaticChecks=False,
+                            SUAutomaticallyUpdate=False, SUVerifyUpdateBeforeExtraction=True,
+                            SURequireSignedFeed=True, SURequireFeedBundleIdentifier=True)
         with info.open('wb') as f:
             plistlib.dump(metadata, f)
         subprocess.run(['codesign', '--force', '--sign', '-', '--identifier', 'app.wordy.worker', str(worker)], check=True)

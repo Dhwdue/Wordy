@@ -348,6 +348,12 @@ load().then(() => {
       return notebookStore.status === 'saved';
     };
     window.wordyInbox = openInbox;
+    window.wordySettings = () => {
+      if (currentView === 'settings') return;
+      if (entryEditor.hasDraft && !confirm('Discard your unfinished edit and open Settings?')) return;
+      entryEditor.cancel();
+      navigate('settings');
+    };
   }
   inbox.refresh();
   connected.then(() => {

@@ -47,7 +47,7 @@ export function quizHTML(z) {
   } else {
     const q = z.q, a = z.answered, e = q.entry;
     const english = q.type !== 'meaning';   // when the options are English they can each be spoken
-    const ch = q.choices.map((c, i) => `<button class="choice ${a === null ? '' : c.ok ? 'ok' : i === a ? 'bad' : ''}" data-i="${i}" ${a === null ? '' : 'disabled'}><em>${i + 1}</em><span>${esc(c.text)}${english ? spk(c.text) : ''}</span></button>`).join('');
+    const ch = q.choices.map((c, i) => `<div class="choice-line"><button class="choice ${a === null ? '' : c.ok ? 'ok' : i === a ? 'bad' : ''}" data-i="${i}" ${a === null ? '' : 'disabled'}><em>${i + 1}</em><span>${esc(c.text)}</span></button>${english ? spk(c.text) : ''}</div>`).join('');
     const after = a === null ? `<div class="after answer-hint">Press ${q.choices.length === 1 ? '1' : '1–' + q.choices.length}${z.retrying ? ' (missed earlier, needs two in a row)' : ''}</div>`
       : `<div class="after"><div class="v">${q.choices[a].ok ? 'Right.' : 'Not quite.'} <b>${esc(e.phrase)}</b>${spk(e.phrase)} — ${esc(e.meaning)}${e.note ? ` <span class="muted">${esc(e.note)}</span>` : ''}</div>
          ${[e.ex1, e.ex2].filter(Boolean).map(x => `<div class="ex">${bold(x, e.phrase) || esc(x)}${spk(x)}</div>`).join('')}
@@ -89,9 +89,9 @@ export function learnHTML(L, scope, { busy, configured, canListen, listening }) 
       <div class="lcard">
         <div class="lphrase">${esc(e.phrase)}${spk(e.phrase)}</div>
         <div class="lmeta">${esc(label(e.category))}${e.flag ? ' (needs work)' : ''}</div>
-        <div aria-hidden="${!shown}" class="lback ${shown ? 'on' : ''}">
-          ${learnMeaning(e, shown && configured, L.usage.get(e.id))}
-          ${e.ex1 ? `<div class="x">${bold(e.ex1, e.phrase) || esc(e.ex1)}${spk(e.ex1)}</div>` : ''}
+        <div aria-hidden="${!shown}" ${shown ? '' : 'inert'} class="lback ${shown ? 'on' : ''}">
+          ${learnMeaning(e, shown && configured, L.usage.get(e.id),
+            e.ex1 ? (bold(e.ex1, e.phrase) || esc(e.ex1)) + spk(e.ex1) : '')}
         </div>
       </div></div></div>
       <div class="ltray">

@@ -21,15 +21,17 @@ export function meaningEditor(entry, configured) {
   return { fields, extras };
 }
 
-export function learnMeaning(entry, configured, preview) {
+export function learnMeaning(entry, configured, preview, exampleHTML) {
   const { primary, secondary, usage } = meaningLines(preview ? { ...entry, usage: { ...preview, ...entry.usage } } : entry);
   const { equivalent, tone, ...extra } = usage || {};
-  const context = Object.entries(extra).map(([key, text]) =>
-    `<dt>${usageFields[key]}</dt><dd>${esc(text)}</dd>`).join('');
+  const details = [
+    secondary && `<dt>Usage</dt><dd>${esc(secondary)}</dd>`,
+    tone && entry.note && entry.note !== tone && `<dt>Note</dt><dd>${esc(entry.note)}</dd>`,
+    ...Object.entries(extra).map(([key, text]) => `<dt>${usageFields[key]}</dt><dd>${esc(text)}</dd>`),
+    exampleHTML && `<dt>Example</dt><dd class="x">${exampleHTML}</dd>`,
+  ].filter(Boolean).join('');
   return `<div class="m">${esc(primary)}</div>
-    ${secondary ? `<div class="hint">${esc(secondary)}</div>` : ''}
-    ${tone && entry.note && entry.note !== tone ? `<div class="x">${esc(entry.note)}</div>` : ''}
-    ${context ? `<dl class="usage-list">${context}</dl>` : ''}
+    ${details ? `<dl class="usage-list">${details}</dl>` : ''}
     ${configured && !tone && !preview ? '<div class="usage"><button type="button" class="btn t" data-a="usage">Explain</button></div>' : ''}`;
 }
 

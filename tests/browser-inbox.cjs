@@ -35,6 +35,10 @@ module.exports = async function checkInbox(context, origin) {
   assert.equal(document.entries.length, 0);
   await page.reload();
   await page.waitForFunction(() => window.wordyInbox);
+  await page.evaluate(() => window.wordySettings());
+  await page.locator('#loadjson').waitFor({ state: 'attached' });
+  await page.evaluate(() => window.wordySettings());
+  assert.equal(await page.locator('#loadjson').count(), 1);
   await page.evaluate(() => window.wordyInbox());
   finish();
   await page.locator('.accept:enabled').waitFor();

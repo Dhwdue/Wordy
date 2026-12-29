@@ -153,7 +153,7 @@ button.star:hover{opacity:.8}
 mark{background:var(--hl);color:var(--hl-ink);padding:0 3px;border-radius:3px}
 .spk{opacity:0;color:var(--ink2);display:inline-flex;align-items:center;vertical-align:-2px;margin-left:5px;cursor:pointer}
 .spk svg{width:14px;height:14px}
-tr:hover .spk,.choice:hover .spk,.card .spk,.story:hover .spk,.queue-row:hover .spk,.form .spk,.lwrap .spk,.peek .spk{opacity:.5}
+tr:hover .spk,.card .spk,.story:hover .spk,.queue-row:hover .spk,.form .spk,.lwrap .spk,.peek .spk{opacity:.5}
 .spk:hover{opacity:1;color:var(--accent)}
 @media (prefers-reduced-motion:no-preference){.spk{transition:opacity .12s,color .12s}}
 .muted{color:var(--ink2)}
@@ -181,15 +181,17 @@ td.editing-cell{padding:8px 0}
 .hint-row{margin-top:3px;display:flex;align-items:center;gap:6px}
 .hint-row textarea,.hint-row .btn.t{font-size:13px;color:var(--ink2)}
 .hint-row .btn.t{padding:0;color:var(--accent);min-height:0;white-space:nowrap}
-.usage-extra label,.usage-list{margin:10px 0 0;display:grid;grid-template-columns:8em minmax(0,1fr);gap:6px 12px;text-align:left;align-items:baseline}
+.usage-extra label{margin:10px 0 0;display:grid;grid-template-columns:8em minmax(0,1fr);gap:6px 12px;text-align:left;align-items:baseline}
 .usage-extra label,.usage-list dt{color:var(--ink2);font-size:13px}
 .usage-extra textarea,.usage-list dd{color:var(--ink);margin:0;font-size:14px}
 .usage-extra textarea:focus{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
-.lback .hint{color:var(--ink2);font-size:15px;margin-top:5px}
+.usage-list{margin:0;display:grid;justify-items:center;gap:3px;text-align:center}
+.usage-list dt{font-size:12px;font-weight:600;margin-top:13px}
+.usage-list dd{font-size:15.5px;line-height:1.5;text-wrap:balance}
+.usage-list dd.x{max-width:38ch}
 .lback .usage{margin-top:8px}
 @media(max-width:520px){
-  .usage-list,.usage-extra label{grid-template-columns:minmax(0,1fr);row-gap:2px}
-  .usage-list dt:not(:first-child){margin-top:8px}
+  .usage-extra label{grid-template-columns:minmax(0,1fr);row-gap:2px}
 }
 .udot{cursor:pointer;color:var(--fill2);font-size:16px;line-height:1}
 .udot.on{color:var(--accent)}
@@ -256,7 +258,12 @@ td.editing-cell{padding:8px 0}
 .sum .ok{color:var(--ok)}.sum .no{color:var(--bad)}
 .card>.q{font-size:24px;font-weight:700;margin:6px 0 4px;text-wrap:balance;letter-spacing:-.01em}   /* direct child only: .btn.q inside a card was inheriting the prompt's 24px */
 .card .ctx{color:var(--ink2);margin-bottom:22px;min-height:1.4em}
-.choice{display:grid;grid-template-columns:20px 1fr;gap:10px;text-align:left;border-radius:9px;padding:9px 12px;margin-bottom:8px;align-items:center;background:var(--fill);width:100%}
+.choice-line{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.choice-line .spk,.lcard .spk{width:32px;height:32px;justify-content:center;border-radius:50%;opacity:.7}
+.choice-line .spk{margin:0;flex:none}
+.choice-line .spk:hover,.lcard .spk:hover{background:var(--fill2);opacity:1}
+.choice-line .spk svg,.lcard .spk svg{width:17px;height:17px}
+.choice{min-width:0;overflow-wrap:anywhere;display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;text-align:left;border-radius:9px;padding:9px 12px;align-items:center;background:var(--fill);width:100%}
 .choice em{font-style:normal;color:var(--ink2);font-size:12px}
 .choice:hover{background:var(--fill2)}
 .choice.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);box-shadow:inset 0 0 0 1.5px var(--ok)}
@@ -302,13 +309,11 @@ td.editing-cell{padding:8px 0}
 .lcard{text-align:center;padding:36px 20px 20px}
 .lphrase{font-size:clamp(32px,6.2vw,54px);font-weight:600;letter-spacing:-.03em;line-height:1.1;text-wrap:balance}
 .lmeta{margin-top:14px;color:var(--ink2);font-size:12.5px}
-.lback{margin:26px auto 0;max-width:480px;opacity:0;overflow-wrap:anywhere}
-.lback.on{opacity:1}
-@media (prefers-reduced-motion:no-preference){.lback{transform:translateY(6px);transition:opacity .2s,transform .2s}.lback.on{transform:none}}
+.lphrase .spk{vertical-align:middle;margin:0 0 .12em 7px}
+.lback{margin:26px auto 0;max-width:480px;overflow-wrap:anywhere;visibility:hidden;pointer-events:none}
+.lback.on{visibility:visible;pointer-events:auto}
 .lback .m{font-size:19px;line-height:1.4}
-.lback .x{margin:13px auto 0;max-width:38ch;color:var(--ink2);font-size:15.5px;line-height:1.5}
-.lback .x .spk{width:0;margin-left:0}                /* contributes exactly 0 to the line, so a full-width example can never bump it onto a line of its own */
-.lback .x .spk svg{margin-left:4px;flex:none}        /* the gap lives on the glyph, which overflows the zero-width box */
+.lback .x .spk{margin-block:-6px;vertical-align:middle}
 .ltrans{margin-top:26px;padding-top:20px;border-top:1px solid var(--hair);color:var(--ink2);font-size:16.5px;line-height:1.75}
 .ltrans p{margin:0 0 .8em}
 .ltrans p:last-child{margin-bottom:0}

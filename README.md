@@ -10,17 +10,21 @@ Wordy is a Mac notebook for English phrases. Save a phrase with its Chinese mean
 
 ## Install
 
-Open the DMG, drag **Wordy** to **Applications**, then open it from there. If you’re updating, quit Wordy first with **⌘Q** and replace the old app. Your notebook and settings stay in place.
+Open the DMG and drag **Wordy** to **Applications**. If you have an older copy, quit it with **⌘Q** first and choose **Replace**. Your words and settings stay in place.
+
+From 0.4.0 onward, choose **Wordy → Check for Updates…**, then **Install Update** and **Install and Relaunch**. On macOS 11 the menu opens GitHub Releases.
 
 If macOS says it couldn’t verify Wordy, select **Done**. If you trust the copy you downloaded from this repository, open **System Settings → Privacy & Security**, scroll to **Security**, and choose **Open Anyway** for Wordy. [Apple’s first-launch instructions](https://support.apple.com/en-us/102445)
 
 Choose **Use starter words** to try *conk out*, *hash out*, *get wind of*, *a tall order*, and *peter out*. You can also start empty or open a backup.
 
-## New in 0.3.2
+## Wordy menu
+
+**About Wordy** shows the version and build number and links to GitHub. Press **⌘,** for Settings.
 
 ### Quick Add
 
-While Wordy is running, press **⌥⇧W** or click the book in the menu bar. Type `fall through, Our plans fell through.` and press Return. The sentence is optional.
+While Wordy is running, press **⌃⇧W** or click the book in the menu bar. Type `fall through, Our plans fell through.` and press Return. The sentence is optional.
 
 <img src="docs/images/quick-add.png" width="345" alt="Wordy’s Save for later popover with a phrase and sentence">
 

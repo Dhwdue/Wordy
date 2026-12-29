@@ -21,3 +21,23 @@ Start with the [ownership map](architecture/map.md) to find the feature or polic
 Use Node 22 for development. Run `npm ci`, `npm run check` and `python3 -m unittest`. The original `node test.cjs` command still checks the shipped standalone library. If you change its domain sources or the shared catalogue, run `npm run build:lib`. Refresh the dependency map with `npm run architecture:map` when imports change. Both generated outputs are checked in and verified by CI.
 
 Run `npx playwright install chromium` followed by `npm run test:browser` to exercise the shared UI using disposable data and simulated AI responses. Set `WORDY_CHROME` to use an existing Chromium executable. Run `python scripts/check_package.py dist/Wordy-macOS-*.dmg dist/Wordy-macOS-*.zip` to verify both packages and exercise their workers over private pipes.
+
+## Shipping a Mac update
+
+The build downloads Sparkle 2.11.1 and checks the archive against the SHA-256 in `scripts/package.py`. The app checks for updates on request. It validates the feed and ZIP with the public key in its Info.plist. Preview builds open Releases instead.
+
+Keep the Wordy Ed25519 key in the release Mac’s Keychain under the account `app.wordy.notebook.updates`. Keep an encrypted backup when moving to another Mac. Keep private keys out of Git and release assets. The Sparkle signature is independent of Apple’s Developer ID and notarization.
+
+1. Increase the version and build number in `scripts/package.py`. Sparkle compares the numeric build.
+2. Run `python scripts/package.py` and `python scripts/check_package.py dist/Wordy-macOS-arm64.{dmg,zip}`.
+3. Copy the finished ZIP to a fresh directory. Add short release notes alongside it with the same stem and an HTML extension.
+4. Set `version` to the tag without its v prefix. Set `folder` to the directory from step 3. Run this from the repository root.
+
+```sh
+build/sparkle-2.11.1/bin/generate_appcast \
+  --account app.wordy.notebook.updates \
+  --download-url-prefix "https://github.com/Dhwdue/Wordy/releases/download/v${version}/" \
+  --embed-release-notes --maximum-deltas 0 "$folder"
+```
+
+5. Upload the original ZIP, DMG and signed `appcast.xml` together to the new stable GitHub release. Publish it as Latest. Wordy checks the latest release for that XML file. Changing the ZIP or XML after signing invalidates the update.

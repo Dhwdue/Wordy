@@ -76,12 +76,18 @@ async function run() {
     const cell = page.getByRole('cell', { name: 'take stock', exact: true });
     await cell.dblclick();
     await page.locator('[data-f=star]').check();
+    await page.locator('[data-f=ex1]').fill('Let’s take stock before we go.');
     await page.locator('[data-a=save]').click();
     await page.locator('tr.row').last().waitFor();
     await page.locator('#learnbtn').click();
     await page.locator('#lstart').click();
     await page.locator('#lshow').click();
     await page.locator('.lback.on').waitFor();
+    const exampleAudio = page.locator('.lback .spk');
+    await exampleAudio.hover();
+    await exampleAudio.click();
+    assert.equal(await page.locator('#lshow').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('.usage-list dt').last().innerText(), 'Example');
     await page.keyboard.press('Escape');
     await page.locator('#quizbtn').click();
     await page.locator('button[data-f=star]').click();

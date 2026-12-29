@@ -2,17 +2,18 @@
 #import <WebKit/WebKit.h>
 #include <signal.h>
 #import <Carbon/Carbon.h>
+#import <Sparkle/Sparkle.h>
 
-// Keep long sentences clear of the inline send button.
-@interface CaptureCell : NSTextFieldCell
+// A nonactivating panel can accept typing without bringing the notebook forward.
+@interface QuickPanel : NSPanel
 @end
-@implementation CaptureCell
-- (NSRect)drawingRectForBounds:(NSRect)bounds {
-    NSRect rect = [super drawingRectForBounds:bounds];
-    rect.size.width -= 32;
-    rect.origin.y += 8;
-    rect.size.height -= 8;
-    return rect;
+
+@implementation QuickPanel
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return NO; }
+- (void)resignKeyWindow {
+    [super resignKeyWindow];
+    [self orderOut:nil];
 }
 @end
 
@@ -38,16 +39,16 @@ typedef void (^Reply)(id, NSString *);
 
 @interface Wordy : NSObject <NSTextFieldDelegate, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply, NSURLSessionTaskDelegate>
 @property NSStatusItem *statusItem;
-@property NSPopover *quick;
+@property QuickPanel *quick;
 @property NSTextField *quickField;
 @property NSButton *submit;
 @property NSButton *inboxButton;
 @property EventHotKeyRef quickKey;
-@property NSRunningApplication *previousApp;
 - (void)toggleQuick:(id)sender;
 @property NSWindow *window;
 @property WKWebView *web;
 @property NSWindow *guide;
+@property SPUStandardUpdaterController *updates;
 @property NSURL *root;
 @property NSURL *entry;
 @property NSTask *helper;
@@ -378,23 +379,29 @@ static OSStatus QuickKey(EventHandlerCallRef next, EventRef event, void *context
     EventTypeSpec event = {kEventClassKeyboard, kEventHotKeyPressed};
     EventHotKeyID identifier = {'Wrdy', 1};
     OSStatus result = InstallApplicationEventHandler(QuickKey, 1, &event, (__bridge void *)self, NULL);
-    if (!result) result = RegisterEventHotKey(kVK_ANSI_W, optionKey | shiftKey, identifier,
+    if (!result) result = RegisterEventHotKey(kVK_ANSI_W, controlKey | shiftKey, identifier,
                                              GetApplicationEventTarget(), 0, &_quickKey);
-    NSTextField *shortcut = [NSTextField labelWithString:result ? @"Shortcut unavailable" : @"⌥⇧W"];
+    NSTextField *shortcut = [NSTextField labelWithString:result ? @"Shortcut unavailable" : @"⌃⇧W"];
     shortcut.font = [NSFont systemFontOfSize:12];
     shortcut.textColor = NSColor.secondaryLabelColor;
     shortcut.alignment = NSTextAlignmentRight;
     shortcut.frame = NSMakeRect(186, 138, 142, 18);
     [view addSubview:shortcut];
 
-    self.quickField = [[NSTextField alloc] initWithFrame:NSMakeRect(13, 90, 319, 38)];
-    self.quickField.cell = [[CaptureCell alloc] initTextCell:@""];
-    self.quickField.editable = YES;
-    self.quickField.selectable = YES;
-    self.quickField.bezeled = YES;
+    NSBox *input = [[NSBox alloc] initWithFrame:NSMakeRect(13, 90, 319, 38)];
+    input.boxType = NSBoxCustom;
+    input.borderColor = NSColor.separatorColor;
+    input.fillColor = NSColor.textBackgroundColor;
+    input.cornerRadius = 18;
+    input.borderWidth = 1;
+    [view addSubview:input];
+
+    self.quickField = [[NSTextField alloc] initWithFrame:NSZeroRect];
+    self.quickField.bezeled = NO;
+    self.quickField.drawsBackground = NO;
     self.quickField.cell.usesSingleLineMode = YES;
     self.quickField.cell.scrollable = YES;
-    self.quickField.bezelStyle = NSTextFieldRoundedBezel;
+    self.quickField.focusRingType = NSFocusRingTypeNone;
     self.quickField.placeholderString = @"Word or phrase, optional sentence";
     self.quickField.font = [NSFont systemFontOfSize:14];
     self.quickField.lineBreakMode = NSLineBreakByClipping;
@@ -402,6 +409,9 @@ static OSStatus QuickKey(EventHandlerCallRef next, EventRef event, void *context
     self.quickField.target = self;
     self.quickField.action = @selector(capture:);
     self.quickField.delegate = self;
+    [self.quickField sizeToFit];
+    CGFloat height = NSHeight(self.quickField.frame);
+    self.quickField.frame = NSMakeRect(24, round(NSMidY(input.frame) - height / 2), 267, height);
     [view addSubview:self.quickField];
 
     self.submit = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"arrow.up.circle.fill"
@@ -432,27 +442,44 @@ static OSStatus QuickKey(EventHandlerCallRef next, EventRef event, void *context
         [self trackHover:button];
         [view addSubview:button];
     }
-    self.quick = [NSPopover new];
+    self.quick = [[QuickPanel alloc] initWithContentRect:view.bounds
+        styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+        backing:NSBackingStoreBuffered defer:NO];
     self.quick.contentViewController = panel;
-    self.quick.behavior = NSPopoverBehaviorTransient;
-    self.quick.animates = NO;
+    self.quick.releasedWhenClosed = NO;
+    self.quick.opaque = NO;
+    self.quick.backgroundColor = NSColor.clearColor;
+    self.quick.hasShadow = YES;
+    self.quick.hidesOnDeactivate = NO;
+    self.quick.level = NSPopUpMenuWindowLevel;
+    self.quick.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+        NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorTransient;
+    NSVisualEffectView *backdrop = [[NSVisualEffectView alloc] initWithFrame:view.bounds];
+    backdrop.material = NSVisualEffectMaterialPopover;
+    backdrop.state = NSVisualEffectStateActive;
+    backdrop.wantsLayer = YES;
+    backdrop.layer.cornerRadius = 14;
+    backdrop.layer.masksToBounds = YES;
+    [view addSubview:backdrop positioned:NSWindowBelow relativeTo:nil];
     [self updateInbox:0 pending:0 failed:0];
 }
 
 - (void)toggleQuick:(id)sender {
-    if (self.quick.shown) { [self.quick close]; return; }
+    if (self.quick.visible) { [self.quick orderOut:nil]; return; }
     for (NSView *row in self.quick.contentViewController.view.subviews) {
         if ([row isKindOfClass:QuickAction.class]) {
             ((QuickAction *)row).hovering = NO;
             row.needsDisplay = YES;
         }
     }
-    self.previousApp = NSApp.active ? nil : NSWorkspace.sharedWorkspace.frontmostApplication;
-    [NSApp activateIgnoringOtherApps:YES];
     NSButton *anchor = self.statusItem.button;
-    [self.quick showRelativeToRect:anchor.bounds ofView:anchor preferredEdge:NSRectEdgeMinY];
-    [self.quickField.window makeKeyWindow];
-    [self.quickField.window makeFirstResponder:self.quickField];
+    NSRect icon = [anchor.window convertRectToScreen:[anchor convertRect:anchor.bounds toView:nil]];
+    NSRect screen = (anchor.window.screen ?: NSScreen.mainScreen).frame;
+    NSSize size = self.quick.frame.size;
+    CGFloat x = MAX(NSMinX(screen) + 8, MIN(NSMidX(icon) - size.width / 2, NSMaxX(screen) - size.width - 8));
+    [self.quick setFrameTopLeftPoint:NSMakePoint(round(x), NSMinY(icon) - 5)];
+    [self.quick makeKeyAndOrderFront:nil];
+    [self.quick makeFirstResponder:self.quickField];
 }
 
 - (void)controlTextDidChange:(NSNotification *)note {
@@ -462,8 +489,7 @@ static OSStatus QuickKey(EventHandlerCallRef next, EventRef event, void *context
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
     if (command == @selector(cancelOperation:)) {
-        [self.quick close];
-        [self.previousApp activateWithOptions:0];
+        [self.quick orderOut:nil];
         return YES;
     }
     return NO;
@@ -484,18 +510,55 @@ static OSStatus QuickKey(EventHandlerCallRef next, EventRef event, void *context
             return;
         }
         self.quickField.stringValue = @"";
-        [self.quick close];
+        [self.quick orderOut:nil];
         if (![result boolValue]) {
             [self showInbox:nil];
             NSBeep();
-        } else if (NSApp.active && self.previousApp) {
-            [self.previousApp activateWithOptions:0];
         }
     }];
 }
 
+- (void)showAbout:(id)sender {
+    NSURL *repo = [NSURL URLWithString:[NSBundle.mainBundle objectForInfoDictionaryKey:@"WordyRepository"]];
+    NSMutableAttributedString *credits = [[NSMutableAttributedString alloc] initWithString:@"Wordy on GitHub"
+        attributes:@{NSLinkAttributeName:repo, NSFontAttributeName:[NSFont systemFontOfSize:13]}];
+    NSMutableParagraphStyle *center = [NSMutableParagraphStyle new];
+    center.alignment = NSTextAlignmentCenter;
+    [credits addAttribute:NSParagraphStyleAttributeName value:center range:NSMakeRange(0, credits.length)];
+    [NSApp orderFrontStandardAboutPanelWithOptions:@{NSAboutPanelOptionCredits:credits}];
+}
+
+- (void)checkForUpdates:(id)sender {
+    [self.quick orderOut:nil];
+    // Sparkle 2.11 requires Monterey. Big Sur and preview builds can still open Releases.
+    if (@available(macOS 12.0, *)) {
+        if (!self.updates && [NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"]) {
+            NSURL *path = [NSBundle.mainBundle.privateFrameworksURL URLByAppendingPathComponent:@"Sparkle.framework"];
+            NSError *error = nil;
+            if (![[NSBundle bundleWithURL:path] loadAndReturnError:&error]) {
+                [NSApp presentError:error];
+                return;
+            }
+            Class controller = NSClassFromString(@"SPUStandardUpdaterController");
+            self.updates = [[controller alloc] initWithStartingUpdater:YES updaterDelegate:nil userDriverDelegate:nil];
+        }
+        if (self.updates) {
+            [self.updates checkForUpdates:sender];
+            return;
+        }
+    }
+    NSString *repo = [NSBundle.mainBundle objectForInfoDictionaryKey:@"WordyRepository"];
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:[repo stringByAppendingString:@"/releases/latest"]]];
+}
+
+- (void)showSettings:(id)sender {
+    [self.quick orderOut:nil];
+    [self.window makeKeyAndOrderFront:nil];
+    [self.web evaluateJavaScript:@"window.wordySettings?.()" completionHandler:nil];
+}
+
 - (void)showInbox:(id)sender {
-    [self.quick close];
+    [self.quick orderOut:nil];
     [NSApp activateIgnoringOtherApps:YES];
     [self.window makeKeyAndOrderFront:nil];
     [self.web evaluateJavaScript:@"window.wordyInbox?.()" completionHandler:nil];
@@ -544,6 +607,11 @@ int main(int argc, const char *argv[]) {
         NSMenu *menu = [NSMenu new];
         NSMenuItem *wordy = [NSMenuItem new];
         wordy.submenu = [[NSMenu alloc] initWithTitle:@"Wordy"];
+        [wordy.submenu addItemWithTitle:@"About Wordy" action:@selector(showAbout:) keyEquivalent:@""].target = delegate;
+        [wordy.submenu addItemWithTitle:@"Check for Updates…" action:@selector(checkForUpdates:) keyEquivalent:@""].target = delegate;
+        [wordy.submenu addItem:NSMenuItem.separatorItem];
+        [wordy.submenu addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","].target = delegate;
+        [wordy.submenu addItem:NSMenuItem.separatorItem];
         [wordy.submenu addItemWithTitle:@"Quit Wordy" action:@selector(terminate:) keyEquivalent:@"q"];
         [menu addItem:wordy];
         NSMenuItem *edit = [NSMenuItem new];

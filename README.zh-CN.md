@@ -10,17 +10,21 @@ Wordy 是一本 Mac 上的英语生词本。遇到想记的表达，可以把中
 
 ## 安装
 
-打开 DMG，把 **Wordy** 拖到“应用程序”，再从那里打开。如果是升级，先按 **⌘Q** 退出 Wordy，再替换旧版。原有生词和设置都会保留。
+打开 DMG，把 **Wordy** 拖到“应用程序”。如果已有旧版，先按 **⌘Q** 退出，再选“替换”。词条和设置都会保留。
+
+从 0.4.0 起，macOS 12 及以上版本可以在 **Wordy → Check for Updates…** 里检查更新。点 **Install Update**，再点 **Install and Relaunch**，Wordy 就会替换旧版并重新打开。在 macOS 11 上，这个菜单会打开 GitHub 下载页。
 
 如果 macOS 提示无法验证 Wordy，先点“完成”。确认安装包来自本仓库并愿意信任它后，打开 **系统设置 → 隐私与安全性**，在“安全性”下为 Wordy 选择“仍要打开”。[Apple 的首次打开说明](https://support.apple.com/zh-cn/102445)
 
 点 **Use starter words** 可以试用五个短语：*conk out*、*hash out*、*get wind of*、*a tall order* 和 *peter out*。也可以从空白生词本开始，或导入备份。
 
-## 0.3.2 新功能
+## Wordy 菜单
+
+点 **About Wordy** 查看版本号、构建号和 GitHub 链接。按 **⌘,** 可以打开 **Settings…**。
 
 ### 菜单栏速记
 
-Wordy 运行时，按 **⌥⇧W** 或点菜单栏的书本图标，输入 `fall through, Our plans fell through.`，按回车就能存进收件箱。也可以只输短语。
+Wordy 运行时，按 **⌃⇧W** 或点菜单栏的书本图标，输入 `fall through, Our plans fell through.`，按回车就能存进收件箱。也可以只输短语。
 
 <img src="docs/images/quick-add.png" width="345" alt="从菜单栏保存短语和例句">
 
